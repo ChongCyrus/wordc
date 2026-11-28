@@ -314,7 +314,9 @@ describe('0.14 restore sync content_kv', () => {
     for (const row of preserved) expect(rows.get(row.key)?.deleted, row.key).toBe(0)
   })
 
-  it('idb 写源：恢复只写 IDB，不写 content_kv', async () => {
+  it('idb 写源（web/无原生）：恢复只写 IDB，不写 content_kv', async () => {
+    // 0.17：native 运行时写源恒 sqlite；idb 写源只在非原生（web/PWA）成立
+    delete (globalThis as unknown as { MomoBridge?: unknown }).MomoBridge
     await resetDatabase()
     await createDeck({ name: 'idb-only', words: [{ headword: 'idbword', meanings: [{ cn: '义' }] }] })
     const base = await buildContentBaselineFile(await buildContentSnapshot({ revision: 1 }))

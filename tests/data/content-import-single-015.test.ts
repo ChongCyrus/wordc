@@ -136,6 +136,25 @@ async function enableNativeV15(): Promise<void> {
   await getDb().meta.put({ key: 'contentMigrationV15', value: 'done', updatedAt: Date.now() })
 }
 
+/**
+ * 0.19 H-1：导入后差集 tombstone 的门禁已从「facts cache dirty」改为「内容 cache freshness」。
+ * 差集只有在「导入前 IDB 内容表与 content_kv 是同一个 revision 的完整快照」时才安全
+ * （否则会用陈旧/被清空的 IDB 当基准，把真实 content_kv 行批量 tombstone）。
+ * 本用例验的是「差集正确 tombstone 旧 live 行、内容一致」，因此先显式建立该前提。
+ * 没有这个前提时 ensureContentSourceAfterImport 会 fail-closed（见 content-cache-hygiene-342）。
+ */
+async function primeContentFreshness(): Promise<void> {
+  const { readContentCounts } = await import('../../src/data')
+  const { noteContentIdbCacheApplied } = await import('../../src/data/idb-cache')
+  const counts = await readContentCounts()
+  await noteContentIdbCacheApplied({
+    revision: counts.revision,
+    live: Math.max(0, counts.total - counts.deleted),
+    full: true,
+    reason: 'test-prime',
+  })
+}
+
 /** content_kv live 实体行（deck/word）应与 IDB 自定义内容一致（hash/JSON 比对） */
 async function expectContentCacheParity(mock: ReturnType<typeof installContentMock>): Promise<void> {
   const db = getDb()
@@ -191,6 +210,7 @@ describe('0.15 B：原生 sqlite 导入后写源不回退 idb', () => {
     // 旧 live 行（不在 IDB 内容里）应在导入后被差集 tombstone
     mock.seed('deck:ghost-deck', 'deck', { id: 'ghost-deck', name: 'ghost' })
     mock.seed('word:ghost-deck:ghost', 'word', { id: 'ghost-deck:ghost', deckId: 'ghost-deck' })
+    await primeContentFreshness()
 
     const report = await importMigration(text, { force: true })
     expect(report.ok, report.issues.map((issue) => issue.message).join('; ')).toBe(true)

@@ -1,15 +1,13 @@
 import './test-utils'
-import { primeIdbCacheReady } from './test-utils'
+import { primeLegacySqliteContentSource } from './test-utils'
 import { afterEach, describe, expect, it } from 'vitest'
 import { hashContentValue } from '../../src/data/content-snapshot'
 import {
-  CONTENT_MIGRATION_STATE_KEY,
   getDb,
   getSettings,
   rebuildContentCacheFromSqlite,
   resetDatabase,
   setSqliteTransport,
-  switchContentWriteSource,
 } from '../../src/data'
 
 afterEach(() => setSqliteTransport(null))
@@ -41,11 +39,10 @@ async function hashRows(kind: 'content' | 'learning'): Promise<string> {
 }
 describe('0.14 final gate: 覆盖安装/重启数据保留（无旧版迁移）', () => {
   it('0.14→0.14 重启/覆盖后 learning facts 与内容都保留', async () => {
-    await resetDatabase(); await primeIdbCacheReady()
+    await resetDatabase(); await primeLegacySqliteContentSource()
     const db = getDb()
-    await db.meta.put({ key: CONTENT_MIGRATION_STATE_KEY, value: { status: 'ready', writeCoverageComplete: true, idbFingerprint: { version: 1 }, revision: 10 }, updatedAt: Date.now() })
     mockKv()
-    expect((await switchContentWriteSource()).ok).toBe(true)
+    // 0.19：切源机制已删除，sqlite 写源由 primeLegacySqliteContentSource 直接建立
     expect((await rebuildContentCacheFromSqlite()).ok).toBe(true)
     // 学习 facts（覆盖安装/重启必须保留）
     await db.states.put({ wordId: 'custom:w', deckId: 'custom', clicks: 3, encounters: 5, lastRating: 'familiar', updatedAt: 7 } as never)
@@ -67,7 +64,6 @@ describe('0.14 final gate: 覆盖安装/重启数据保留（无旧版迁移）'
     expect(await hashRows('content')).toBe(contentBefore)
     expect({ states: await db.states.count(), plans: await db.plans.count(), logs: await db.reviewLogs.count(), settings: await db.settings.count() }).toEqual(countsBefore)
     expect((await getSettings())['data.contentWriteSource']).toBe('sqlite')
-    expect((await db.meta.get(CONTENT_MIGRATION_STATE_KEY))?.value).toMatchObject({ status: 'ready', writeCoverageComplete: true })
     expect((await db.words.get('custom:w'))?.rootEtymology?.etymology).toBe('QA_UPGRADE')
   }, 120000)
 })

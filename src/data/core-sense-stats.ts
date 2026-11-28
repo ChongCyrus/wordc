@@ -11,6 +11,7 @@ import { getLearningWriteSource } from './learning-write-source'
 import { sqliteQuery, sqliteTx } from './native-sqlite'
 import { mapSqliteStateRow } from './sqlite-read'
 import { buildStateSqliteRow } from './study-sqlite'
+import { withStatsWriteLock } from './stats-write-queue'
 
 export type CoreSenseRef = { index: number; label: string }
 
@@ -64,11 +65,26 @@ function validSenses(senses: CoreSenseRef[]): CoreSenseRef[] {
   return out
 }
 
-/** 注释面点击本义：clicks += 1（可重复；与 meaningStats 独立） */
+/**
+ * 注释面点击本义：clicks += 1（可重复；与 meaningStats 独立）。
+ *
+ * 0.19.2：与 meaningStats/partStats 共用 `withStatsWriteLock(wordId)`。
+ * 本模块是「整行 states 读改写」，若与 recordMeaningEncounters 并发（详情页/注释面同时
+ * 记本义 encounters + 含义 encounters），后写者会用旧快照覆盖对方刚写的字段 →
+ * 含义 encounters 永久丢失（真机复现：coreSenseStats.encounters=1 而 meaningStats 为空）。
+ */
 export async function recordCoreSenseClick(
   wordId: string,
   sense: CoreSenseRef,
   now: number = Date.now(),
+): Promise<WordState> {
+  return withStatsWriteLock(wordId, () => recordCoreSenseClickInner(wordId, sense, now))
+}
+
+async function recordCoreSenseClickInner(
+  wordId: string,
+  sense: CoreSenseRef,
+  now: number,
 ): Promise<WordState> {
   const db = getDb()
   if (getLearningWriteSource() === 'sqlite') {
@@ -96,6 +112,14 @@ export async function recordCoreSenseEncounters(
   wordId: string,
   senses: CoreSenseRef[],
   now: number = Date.now(),
+): Promise<WordState> {
+  return withStatsWriteLock(wordId, () => recordCoreSenseEncountersInner(wordId, senses, now))
+}
+
+async function recordCoreSenseEncountersInner(
+  wordId: string,
+  senses: CoreSenseRef[],
+  now: number,
 ): Promise<WordState> {
   const db = getDb()
   const valid = validSenses(senses)

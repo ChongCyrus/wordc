@@ -1,15 +1,13 @@
 import './test-utils'
-import { primeIdbCacheReady } from './test-utils'
+import { primeLegacySqliteContentSource } from './test-utils'
 import { afterEach, describe, expect, it } from 'vitest'
 import { hashContentValue } from '../../src/data/content-snapshot'
 import {
-  CONTENT_MIGRATION_STATE_KEY,
   getDb,
   getSettings,
   rebuildContentCacheFromSqlite,
   resetDatabase,
   setSqliteTransport,
-  switchContentWriteSource,
 } from '../../src/data'
 
 afterEach(() => setSqliteTransport(null))
@@ -50,12 +48,10 @@ async function contentHash(): Promise<string> {
 
 describe('0.14 final gate: switch → restart(cache loss) → rebuild → content hash', () => {
   it('切源后模拟重启丢 cache，重建后内容 hash 与前次一致', async () => {
-    await resetDatabase(); await primeIdbCacheReady()
+    await resetDatabase(); await primeLegacySqliteContentSource()
     const db = getDb()
-    await db.meta.put({ key: CONTENT_MIGRATION_STATE_KEY, value: { status: 'ready', writeCoverageComplete: true, revision: 10, written: ROWS.length }, updatedAt: Date.now() })
     mockKv()
-    const switched = await switchContentWriteSource()
-    expect(switched.ok).toBe(true)
+    // 0.19：切源机制已删除，native/sqlite 写源由 primeLegacySqliteContentSource 直接建立
     expect((await getSettings())['data.contentWriteSource']).toBe('sqlite')
 
     const first = await rebuildContentCacheFromSqlite()

@@ -20,6 +20,8 @@ import {
   remainingMemoryTaps,
   sessionSnapshot,
   shouldRecordEncounters,
+  shouldRecordPartEncounters,
+  markPartEncountersRecorded,
   tapBoard,
   tapMemory,
 } from '../../src/core'
@@ -98,6 +100,57 @@ describe('core/session · 三态流程（AC3）', () => {
     expect(a.stage).toBe('annotation')
     expect(a.encountersRecorded).toBe(true)
     expect(shouldRecordEncounters(a)).toBe(false)
+  })
+
+  it('part encounters：初始未记录；tapBoard 不抢记（词级与 part 分离）', () => {
+    const s = makeSession()
+    expect(s.partEncountersRecorded).toBe(false)
+    expect(shouldRecordPartEncounters(s)).toBe(true)
+    const a = tapBoard(s)
+    // tapBoard 只置词级 encountersRecorded，part 仍待注释面 effect 记录
+    expect(a.encountersRecorded).toBe(true)
+    expect(a.partEncountersRecorded).toBe(false)
+    expect(shouldRecordPartEncounters(a)).toBe(true)
+  })
+
+  it('part encounters：标记后幂等，且与词级标志互不影响', () => {
+    const a = tapBoard(makeSession())
+    const marked = markPartEncountersRecorded(a)
+    expect(marked.partEncountersRecorded).toBe(true)
+    expect(shouldRecordPartEncounters(marked)).toBe(false)
+    // 词级标志不受影响，反之亦然
+    expect(marked.encountersRecorded).toBe(true)
+    expect(markPartEncountersRecorded(marked)).toBe(marked)
+    const fresh = makeSession()
+    expect(markPartEncountersRecorded(fresh).encountersRecorded).toBe(false)
+  })
+
+  it('part encounters：同一实例重建 session（加权记忆切换）继承标志，不再重复记', () => {
+    const annotated = tapBoard(makeSession())
+    const marked = markPartEncountersRecorded(annotated)
+    // openWeightedNow 会 createSession 重建（startedAt 变化）→ 必须显式继承
+    const rebuilt = createSession({
+      word: makeWord(),
+      settings: makeSettings(),
+      weightedTotals: { [`${WORD_ID}#M1`]: 5 },
+      partEncountersRecorded: marked.partEncountersRecorded,
+      now: NOW + 1_000,
+    })
+    expect(rebuilt.startedAt).not.toBe(marked.startedAt)
+    expect(rebuilt.partEncountersRecorded).toBe(true)
+    expect(shouldRecordPartEncounters(rebuilt)).toBe(false)
+    // 注释面 ↔ 加权记忆 来回切换：始终不重复
+    const back = exitMemory(openMemory(tapBoard(rebuilt)))
+    expect(back.stage).toBe('annotation')
+    expect(shouldRecordPartEncounters(back)).toBe(false)
+  })
+
+  it('part encounters：新一次学习（下一词/回炉）不继承 → 正常记一次', () => {
+    const marked = markPartEncountersRecorded(tapBoard(makeSession()))
+    const next = createSession({ word: makeWord(), settings: makeSettings(), now: NOW + 2_000 })
+    expect(next.startedAt).not.toBe(marked.startedAt)
+    expect(next.partEncountersRecorded).toBe(false)
+    expect(shouldRecordPartEncounters(next)).toBe(true)
   })
 
   it('sequential：3 个含义 × 总次数 3 → 计数 [3,3,3]，顺序 M1→M2→M3，结束后回注释面', () => {

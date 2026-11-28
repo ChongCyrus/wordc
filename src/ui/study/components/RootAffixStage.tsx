@@ -15,6 +15,24 @@ const TYPE_LABEL: Record<string, string> = {
  * 0.8.0：加权记忆「只记词根缀」。
  * 呈现形式与普通 w-c 一致：绿色词形 + ↓ + 大字含义；代表词/组合说明沿用例句行样式。
  */
+/**
+ * task-332：加权次数上下界默认值与设置范围一致（max 可到 20，见 core/weighted-memory）。
+ * 默认 {1,10} 保持旧行为，避免未传 props 的调用方（含测试/旧路径）行为漂移。
+ */
+export const DEFAULT_WEIGHTED_BOUNDS = { min: 1, max: 10 } as const
+
+export function clampPartTotal(
+  raw: number | undefined,
+  baseTotal: number,
+  bounds?: { min?: number; max?: number } | null,
+): number {
+  const min = Math.max(1, Math.floor(Number(bounds?.min) || DEFAULT_WEIGHTED_BOUNDS.min))
+  const max = Math.max(min, Math.floor(Number(bounds?.max) || DEFAULT_WEIGHTED_BOUNDS.max))
+  const fallback = Number.isFinite(baseTotal) ? baseTotal : min
+  const value = raw == null || !Number.isFinite(raw) ? fallback : raw
+  return Math.min(max, Math.max(min, Math.round(value)))
+}
+
 export function RootAffixStage({
   mapping,
   threeTapRecall,
@@ -22,6 +40,7 @@ export function RootAffixStage({
   partTotals = {},
   baseTotal = 3,
   partUnfamiliarity = {},
+  weightedBounds,
   cardStyle = 'compact',
   onExit,
 }: {
@@ -31,6 +50,8 @@ export function RootAffixStage({
   partTotals?: Record<string, number>
   baseTotal?: number
   partUnfamiliarity?: Record<string, number>
+  /** task-332：加权记忆的 min/max（来自设置）；缺省回退 {1,10} */
+  weightedBounds?: { min: number; max: number } | null
   cardStyle?: 'compact' | 'standard'
   onExit?: () => void
 }) {
@@ -44,7 +65,11 @@ export function RootAffixStage({
               key: item.key,
               value: item.value,
               reps: item.examples ?? [],
-              total: Math.max(1, Math.min(10, partTotals[normalizePartKey(item.type, item.key)] ?? baseTotal)),
+              total: clampPartTotal(
+                partTotals[normalizePartKey(item.type, item.key)],
+                baseTotal,
+                weightedBounds,
+              ),
               unfamiliarity: Math.max(0, Math.min(1, partUnfamiliarity[normalizePartKey(item.type, item.key)] ?? 0)),
             }
           : {
@@ -57,7 +82,7 @@ export function RootAffixStage({
               unfamiliarity: 0,
             },
       ),
-    [mapping, partTotals, baseTotal, partUnfamiliarity],
+    [mapping, partTotals, baseTotal, partUnfamiliarity, weightedBounds],
   )
   const [index, setIndex] = useState(0)
   const [tapCount, setTapCount] = useState(0)

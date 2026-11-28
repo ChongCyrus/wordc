@@ -8,6 +8,7 @@ import { HighlightedText } from './HighlightedText'
 import type { ExampleView, MeaningView, MnemonicView, PhraseView } from './types'
 import { senseMnemonicLabel as mnemonicLabel } from './SenseMnemonicPanel'
 import { FamiliarityBar, FamiliarityPercent } from './FamiliarityBar'
+import { clickRatioLabel } from '../lib/familiarity-display'
 
 export interface AnnotationStageProps {
   headword: string
@@ -397,8 +398,10 @@ export function AnnotationStage({
                 ) : null}
                 <div className="core-sense-stats">
                   <span className="core-sense-stat-ratio">
-                    {coreSenseStatsByIndex?.[index + 1]?.clicks ?? 0}/
-                    {coreSenseStatsByIndex?.[index + 1]?.encounters ?? 0}{' '}
+                    {clickRatioLabel(
+                      coreSenseStatsByIndex?.[index + 1]?.clicks,
+                      coreSenseStatsByIndex?.[index + 1]?.encounters,
+                    )}
                     <span className="mm-caption">本义不熟</span>
                     <FamiliarityPercent value={coreSenseFamiliarityByIndex?.[index + 1] ?? null} />
                   </span>

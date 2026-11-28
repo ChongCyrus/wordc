@@ -403,17 +403,16 @@ describe('0.14 QA 闭环 B-G2/B-G3/packs 分批 + S2', () => {
     expect([...mock.rows.values()].every((row) => row.deleted === 1)).toBe(true)
   }, 120_000)
 
-  it('S2：facts-only 恢复丢弃包内 sqlite 写源并清迁移状态', async () => {
+  it('S2：facts-only 恢复后写源仍是 sqlite（0.19：0.14「强制 idb」语义已删除）', async () => {
     await createDeck({ name: 'S2 库', words: [{ headword: 'alpha', meanings: [{ cn: '甲' }] }] })
     await persistContentWriteSource('sqlite')
-    await getDb().meta.put({ key: 'contentMigrationState', value: { status: 'ready', writeCoverageComplete: true }, updatedAt: Date.now() })
     const migrationText = JSON.stringify(await buildMigrationFile())
     await resetDatabase(); await primeIdbCacheReady()
     await useContentSqlite()
     installNativeMock()
     const report = await importMigrationSqlite(migrationText, { preBackup: async () => ({ ok: true }) })
     expect(report.ok, report.issues.map((issue) => issue.message).join('; ')).toBe(true)
-    expect((await getSettings())['data.contentWriteSource']).toBe('idb')
-    expect(await getDb().meta.get('contentMigrationState')).toBeUndefined()
+    // 0.19：content_kv 是 native 唯一事实源，facts-only 恢复不再把写源打回 idb
+    expect((await getSettings())['data.contentWriteSource']).toBe('sqlite')
   }, 60_000)
 })

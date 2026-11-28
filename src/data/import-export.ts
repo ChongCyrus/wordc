@@ -42,7 +42,6 @@ import { contentRowOfDeck, contentRowOfWord, ensureSingleDefaultDeck } from './d
 import { wordOverlayOf } from './content-snapshot'
 import { ContentWriteError, getContentWriteSource, saveContentEntitiesChunked } from './content-write-source'
 import type { ContentEntityRow } from './content-write-source'
-import { getContentMigrationState } from './content-migration-plan'
 import { ensureContentSourceAfterImport } from './content-switch'
 import { listContentByRevision, readContentRevision, writeContentRows } from './content-store'
 import type { ContentKvRow } from './content-store'
@@ -54,8 +53,8 @@ import { makeIssue, parseDeckFile, parseMigrationFile } from './schema'
 import { applyImportedSettings, getSettings } from './settings.repo'
 import type { RawWordInput } from './word-factory'
 
-export const GENERATOR = 'wordc@0.18.6'
-export const APP_VERSION = '0.18.6'
+export const GENERATOR = 'wordc@0.19.2'
+export const APP_VERSION = '0.19.2'
 
 /** 迁移包导出选项 */
 export interface ExportOptions {
@@ -1033,14 +1032,14 @@ async function convergeSqliteSettingsToIdb(): Promise<{ removed: number; keptLoc
  */
 async function convergeContentSourceAfterStagingFailure(snapshot: {
   contentSourceBefore: string
-  contentMigrationStateBefore: unknown
   contentKvStaleBefore: unknown
+  /** SQLite 是否已成功回滚到导入前快照（决定 content_kv 是否可信） */
+  restoreOk: boolean
 }): Promise<{ ok: boolean; source?: string; error?: string }> {
   try {
     const { getContentWriteSource, persistContentWriteSource } = await import('./content-write-source')
     const { readContentCounts } = await import('./content-store')
     const { CONTENT_KV_STALE_KEY } = await import('./content-store')
-    const { CONTENT_MIGRATION_STATE_KEY } = await import('./content-migration-plan')
     const db = getDb()
     // 只把“导入期间被改成 sqlite”的场景拉回导入前；导入前就是 sqlite 时保持不动（v15 done 后固定 sqlite）
     const current = await getContentWriteSource()
@@ -1052,23 +1051,26 @@ async function convergeContentSourceAfterStagingFailure(snapshot: {
       }
       await persistContentWriteSource('idb').catch(() => undefined)
     }
-    // 迁移状态不可信：只有“已完成/就绪”才恢复；running/failed/缺失一律清除，
-    // 由 reconcileInterruptedContentMigration / 下次 v15 重新判定，绝不能留下假的 running。
-    const beforeStatus = (snapshot.contentMigrationStateBefore as { status?: string } | null)?.status
-    if (beforeStatus === 'done' || beforeStatus === 'ready') {
-      await db.meta.put({ key: CONTENT_MIGRATION_STATE_KEY, value: snapshot.contentMigrationStateBefore, updatedAt: Date.now() }).catch(() => undefined)
-    } else {
-      await db.meta.delete(CONTENT_MIGRATION_STATE_KEY).catch(() => undefined)
-    }
-    // content_kv 已写入导入内容 → 标 stale，禁止在未清理前按 kv 备份/切源
-    if (snapshot.contentKvStaleBefore == null) {
+    // 0.19：contentMigrationState 已随 0.14 迁移机制删除，不再快照/恢复该 meta。
+    // 0.19 Q1：stale 只在「content_kv 可能已被半截导入内容污染」时才标。
+    // 判定依据是 SQLite 回滚是否成功：
+    // - restoreOk=true：restoreDb 整库替换回导入前快照（content_kv 也一起回滚），kv 可信 → 不标 stale，
+    //   否则会因为「没有任何可用清除路径」把内容备份/恢复永久锁死（旧 discardStaleContentKv 在 native 下恒拒绝）。
+    // - restoreOk=false：kv 可能是半截内容 → 保留 fail-closed，标 stale 阻止据此生成/恢复备份。
+    // 两种情况都写 diag 供诊断，不静默。
+    let staleMarked = false
+    if (snapshot.contentKvStaleBefore == null && !snapshot.restoreOk) {
       const counts = await readContentCounts().catch(() => null)
       if (counts && counts.total > 0 && counts.deleted < counts.total) {
         await db.meta
           .put({ key: CONTENT_KV_STALE_KEY, value: { at: Date.now(), total: counts.total, deleted: counts.deleted, reason: 'import-staging-failed' }, updatedAt: Date.now() })
           .catch(() => undefined)
+        staleMarked = true
       }
     }
+    try {
+      await db.meta.put({ key: 'import.contentStaleDiag', value: { at: Date.now(), restoreOk: snapshot.restoreOk, staleMarked, reason: snapshot.restoreOk ? 'sqlite-restored-kv-trusted' : 'sqlite-rollback-failed-kv-untrusted' }, updatedAt: Date.now() })
+    } catch { /* diag 失败不影响收敛 */ }
     const after = await getContentWriteSource().catch(() => 'idb')
     return { ok: true, source: after }
   } catch (error) {
@@ -1103,8 +1105,6 @@ async function importMigrationSqliteStagingInner(input: string | File, opts: Imp
     // 0.16 P0-3：记录导入前 content 写源/迁移状态/stale，失败时据此收敛（避免 learning=idb、content=sqlite 分叉）
     const contentSourceBefore = await (await import('./content-write-source')).getContentWriteSource().catch(() => 'idb')
     const { CONTENT_KV_STALE_KEY: contentKvStaleKey } = await import('./content-store')
-    const { CONTENT_MIGRATION_STATE_KEY: contentMigrationStateKey } = await import('./content-migration-plan')
-    const contentMigrationStateBefore = (await getDb().meta.get(contentMigrationStateKey))?.value ?? null
     const contentKvStaleBefore = (await getDb().meta.get(contentKvStaleKey))?.value ?? null
     await persistLearningWriteSource('readonly')
     try {
@@ -1173,8 +1173,11 @@ async function importMigrationSqliteStagingInner(input: string | File, opts: Imp
           { ...(file.path ? { path: file.path } : {}), manifest: file },
           { preBackup: async () => ({ ok: true }), skipWriteLock: true, allowEmptySafety: true },
         )
-        restoreOk = restored.ok === true
-        if (!restoreOk) restoreError = restored.error ?? '未知错误'
+        // 0.16 P0（审计B）：判断「SQLite 是否已回到导入前快照」只能看 restoredDb。
+        // restoreDb 是整库替换，成功即数据已回滚；后面的 cache 重建失败不代表数据没回去，
+        // 若用 ok 判定，会把可信任的 content_kv 误标 contentKvStale → 死锁。
+        restoreOk = restored.ok === true || restored.restoredDb === true
+        if (restored.ok !== true) restoreError = restored.error ?? '未知错误'
       } catch (restoreFailure) {
         restoreError = restoreFailure instanceof Error ? restoreFailure.message : String(restoreFailure)
       }
@@ -1184,8 +1187,8 @@ async function importMigrationSqliteStagingInner(input: string | File, opts: Imp
       // 0.16 P0-3：content 写源/迁移状态收敛（否则 learning=idb、content=sqlite 长期分叉）
       const contentConverge = await convergeContentSourceAfterStagingFailure({
         contentSourceBefore,
-        contentMigrationStateBefore,
         contentKvStaleBefore,
+        restoreOk,
       })
       // 0.16 P1-2：失败必须覆盖 import:last，否则设置页仍显示“上次导入成功”
       await writeLastImport(
@@ -1471,11 +1474,21 @@ async function importMigrationSqliteInner(input: string | File, opts: ImportOpti
         durationMs: Date.now() - startedAt,
       }
       await writeLastImport(report)
+      // 0.16 中危（审计B）：导入成功即清理内部安全快照，否则它会留在备份目录挤占自动备份配额。
+      const { deleteSafetySnapshot } = await import('./sqlite-backup')
+      await deleteSafetySnapshot(sqliteBackup.manifest).catch(() => undefined)
       return report
     } catch (error) {
+      let rolledBack = false
       try {
-        await restoreSqliteFactsBackup({ ...(sqliteBackup.manifest.path ? { path: sqliteBackup.manifest.path } : {}), manifest: sqliteBackup.manifest }, { preBackup: async () => ({ ok: true }), skipWriteLock: true })
+        const restored = await restoreSqliteFactsBackup({ ...(sqliteBackup.manifest.path ? { path: sqliteBackup.manifest.path } : {}), manifest: sqliteBackup.manifest }, { preBackup: async () => ({ ok: true }), skipWriteLock: true })
+        rolledBack = restored.ok === true || restored.restoredDb === true
       } catch { /* ignore */ }
+      if (rolledBack) {
+        // 已回到导入前 → 该导入快照不再需要（回滚失败时必须保留，供手动恢复）
+        const { deleteSafetySnapshot } = await import('./sqlite-backup')
+        await deleteSafetySnapshot(sqliteBackup.manifest).catch(() => undefined)
+      }
       await persistLearningWriteSource('idb').catch(() => undefined)
       const { persistSettingsWriteMode } = await import('./settings.repo')
       await persistSettingsWriteMode('idb').catch(() => undefined)
@@ -2154,12 +2167,11 @@ async function listAllContentRows(): Promise<ContentKvRow[]> {
   return rows
 }
 
-/** content_kv 是否可能含内容：sqlite 写源 / 影子迁移存在 / revision>0 */
+/** content_kv 是否可能含内容：sqlite 写源 / revision>0 */
 async function hasContentKvRows(): Promise<boolean> {
   if (!isSqliteAvailable()) return false
   if ((await getContentWriteSource()) === 'sqlite') return true
   try {
-    if (await getContentMigrationState()) return true
     return (await readContentRevision()) > 0
   } catch {
     return false
@@ -2295,13 +2307,19 @@ async function clearAllDataInner(
         { path: clearSafety.manifest.path, manifest: clearSafety.manifest },
         { preBackup: async () => ({ ok: true }), skipWriteLock: true, allowEmptySafety: true },
       )
-      if (!restored.ok) return false
+      // 0.16 P0（审计B）：restoreDb 成功即“库已回到清空前”，即便后续 cache 重建失败也算回滚成功；
+      // 用 restoredDb 判定，避免明明恢复了却报“回滚失败”并把写源钉死 readonly。
+      const dataRestored = restored.ok === true || restored.restoredDb === true
+      if (!dataRestored) return false
       const rebuilt = await rebuildIdbCacheFromSqlite({ unsafe: true, skipWriteLock: true })
-      if (!rebuilt.ok) return false
       await persistLearningWriteSource(learningSource)
       if (learningSource === 'sqlite') {
         const { persistSettingsWriteMode } = await import('./settings.repo')
         await persistSettingsWriteMode('sqlite').catch(() => undefined)
+      }
+      if (!rebuilt.ok) {
+        // 数据已回来但 cache 仍未重建：记 diag，下次启动会按 force 路径重试（该路径已修复）。
+        await getDb().meta.put({ key: 'clear.cacheRebuildDiag', value: { at: Date.now(), error: rebuilt.error ?? rebuilt.conflict ?? 'unknown' }, updatedAt: Date.now() }).catch(() => undefined)
       }
       return true
     } catch {
@@ -2351,6 +2369,12 @@ async function clearAllDataInner(
     const recovered = await recoverClearFailure()
     if (!recovered && learningSource !== 'idb') {
       await persistLearningWriteSource('readonly').catch(() => undefined)
+    }
+    // 0.16 中危（审计B）：回滚成功 → 快照不再需要，立即清理（否则每条清空失败路径都留一份内部文件）；
+    // 回滚失败时必须保留，它是恢复前唯一的数据副本。
+    if (recovered && clearSafety?.ok && clearSafety.manifest) {
+      const { deleteSafetySnapshot } = await import('./sqlite-backup')
+      await deleteSafetySnapshot(clearSafety.manifest).catch(() => undefined)
     }
     throw new Error(
       `清空失败${recovered ? '，已从安全快照回滚' : '，安全快照回滚失败；请从完整备份恢复'}：${error instanceof Error ? error.message : String(error)}`,

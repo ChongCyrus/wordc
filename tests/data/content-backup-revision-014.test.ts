@@ -229,22 +229,6 @@ describe('0.14 backup source = content_kv revision', () => {
     expect((await getDb().meta.get('userNote:b'))?.value).toBe('B')
     expect((await getDb().words.get(word.id))?.headword).toBe('revword2')
   })
-  it('v15 迁移未完成（pending）走 IDB；done 后不再依赖旧 migration ready', async () => {
-    await resetDatabase()
-    await createDeck({ name: 'not-ready', words: [{ headword: 'idbword2', meanings: [{ cn: '义' }] }] })
-    await primeLegacySqliteContentSource()
-    await getDb().meta.put({ key: 'contentMigrationV15', value: { status: 'running' }, updatedAt: Date.now() })
-    installNativeStore([{ key: 'deck:kv-only', kind: 'deck', json: JSON.stringify({ id: 'kv-only', name: 'KV', updatedAt: 1 }), updated_at: 1, revision: 1, deleted: 0 }])
-    const snapshot = await buildContentSnapshot({ revision: 1 })
-    expect(snapshot.entries.some((entry) => entry.key === 'kv-only')).toBe(false)
-    expect(snapshot.entries.some((entry) => entry.type === 'decks')).toBe(true)
-    // 0.15：v15 done 后 content_kv 即事实源，旧的 contentMigrationState 不再是门禁
-    await getDb().meta.put({ key: 'contentMigrationV15', value: 'done', updatedAt: Date.now() })
-    await getDb().meta.put({ key: 'contentMigrationState', value: { status: 'failed' }, updatedAt: Date.now() })
-    const doneState = await buildContentSnapshot({ revision: 2 })
-    expect(doneState.entries.some((entry) => entry.key === 'kv-only')).toBe(true)
-  })
-
   it('IDB cache 落后时增量快照仍以 kv 为准（stale cache 不误判）', async () => {
     await resetDatabase()
     await createDeck({ name: 'stale', words: [{ headword: 'stale-original', meanings: [{ cn: '义' }] }] })

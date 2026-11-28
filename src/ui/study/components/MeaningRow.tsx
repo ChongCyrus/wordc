@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { FamiliarityBar, FamiliarityPercent } from './FamiliarityBar'
-import { familiarityPercentLabel } from '../lib/familiarity-display'
+import { clickRatioLabel, familiarityPercentLabel } from '../lib/familiarity-display'
 import { formatPosLabel } from '../lib/pos-label'
 import type { MeaningView } from './types'
 
@@ -62,7 +62,7 @@ export function MeaningRow({ meaning, onMark, isNc = false, isRare = false, onTo
         </span>
         <span className="meaning-meta">
           <span className="meaning-meta-ratio">
-            {meaning.encounters > 0 ? `${meaning.clicks}/${meaning.encounters} ` : ''}
+            {clickRatioLabel(meaning.clicks, meaning.encounters)}
           </span>
           <span className="mm-caption">含义不熟</span>
           <FamiliarityPercent value={meaning.familiarity} />

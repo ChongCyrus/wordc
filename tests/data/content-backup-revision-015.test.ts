@@ -9,14 +9,12 @@ import {
   createDeck,
   getContentWriteSource,
   getDb,
-  invalidateContentMigrationV15Cache,
   listContentBackups,
   resetDatabase,
   restoreContentBackup,
   setContentBackupStorage,
   setSqliteTransport,
 } from '../../src/data'
-import { CONTENT_MIGRATION_V15_KEY } from '../../src/data/content-write-source'
 import { CONTENT_KV_STALE_KEY } from '../../src/data/content-store'
 import { createContentBackupStorage } from '../../src/app/utils/content-backup-storage'
 
@@ -116,7 +114,6 @@ describe('0.15 backup/restore single source', () => {
     await resetDatabase()
     // 0.15 默认：native + v15 done → content_kv 是事实源；旧 settings 保持默认 idb 也必须被忽略
     markNativeRuntime()
-    await getDb().meta.put({ key: CONTENT_MIGRATION_V15_KEY, value: { status: 'done', at: Date.now() }, updatedAt: Date.now() })
     const { rows } = await seedKvContent()
     const storage = new FakeBridge()
     setContentBackupStorage(createContentBackupStorage(storage as never))
@@ -146,8 +143,7 @@ describe('0.15 backup/restore single source', () => {
     // 0.15：恢复不会把写源打回 idb（settings 迁移输入保持 idb，平台判定仍 sqlite），也不依赖旧 contentMigrationState
     expect(await getContentWriteSource()).toBe('sqlite')
     expect((await getDb().settings.get('data.contentWriteSource'))?.value ?? 'idb').toBe('idb')
-    // 模拟重启（清 v15 缓存后重新判定）source 仍是 sqlite
-    invalidateContentMigrationV15Cache()
+    // 模拟重启重新判定：source 仍是 sqlite
     expect(await getContentWriteSource()).toBe('sqlite')
     expect(await getDb().meta.get('contentMigrationState')).toBeUndefined()
   })
@@ -172,29 +168,9 @@ describe('0.15 backup/restore single source', () => {
     expect(await getContentWriteSource()).toBe('idb')
   })
 
-  it('native 但 v15 未就绪（source=idb）：内容恢复 fail-closed 拒绝，不写库', async () => {
-    await resetDatabase()
-    markNativeRuntime()
-    // native runtime 就绪（MomoBridge + 原生 SQLite），但 0.15 迁移未完成：settings 仍是 idb
-    installStore([])
-    await persistContentWriteSource('idb')
-    await createDeck({ name: 'pending', words: [{ headword: 'pendingword', meanings: [{ cn: '义' }] }] })
-    const storage = new FakeBridge()
-    setContentBackupStorage(createContentBackupStorage(storage as never))
-    expect((await createContentBaseline()).ok).toBe(true)
-    const target = (await listContentBackups()).find((item) => item.kind === 'baseline')!
-    const before = await getDb().words.count()
-    const restored = await restoreContentBackup(target.id)
-    expect(restored.ok).toBe(false)
-    expect(restored.error).toMatch(/E_CONTENT_SOURCE_NOT_SQLITE|事实源/)
-    expect(await getDb().words.count()).toBe(before)
-    expect(await getContentWriteSource()).toBe('idb')
-  })
-
   it('native 恢复失败：content_kv 补偿错误显式返回，source 仍 sqlite、IDB 不变', async () => {
     await resetDatabase()
     await primeLegacySqliteContentSource()
-    await getDb().meta.put({ key: 'contentMigrationV15', value: { status: 'done', at: Date.now() }, updatedAt: Date.now() })
     markNativeRuntime()
     const good = await seedKvContent()
     const storage = new FakeBridge()
@@ -226,7 +202,6 @@ describe('0.15 backup/restore single source', () => {
     const expected = await buildContentSnapshot({ revision: 20 })
     // 阶段 B：0.15 native 单一事实源，kv 为空 → 用旧包恢复
     await primeLegacySqliteContentSource()
-    await getDb().meta.put({ key: 'contentMigrationV15', value: { status: 'done', at: Date.now() }, updatedAt: Date.now() })
     markNativeRuntime()
     installStore([])
     const target = (await listContentBackups()).find((item) => item.kind === 'increment')!
@@ -245,7 +220,6 @@ describe('0.15 backup/restore single source', () => {
   it('native 事实源 + stale：快照/备份 fail-closed 拒绝；恢复成功后清 stale 且 source 仍 sqlite', async () => {
     await resetDatabase()
     markNativeRuntime()
-    await getDb().meta.put({ key: CONTENT_MIGRATION_V15_KEY, value: { status: 'done', at: Date.now() }, updatedAt: Date.now() })
     await seedKvContent()
     const storage = new FakeBridge()
     setContentBackupStorage(createContentBackupStorage(storage as never))

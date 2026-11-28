@@ -17,6 +17,7 @@ import {
   resolveCoreSenseStatKey,
 } from '../../src/data'
 import type { MeaningStat } from '../../src/core'
+import { withStatsWriteLock } from '../../src/data/stats-write-queue'
 
 describe('0.3.70 · coreSenseStats', () => {
   beforeEach(async () => {
@@ -95,5 +96,29 @@ describe('0.3.70 · coreSenseStats', () => {
     expect(legacyImport.issues.filter((issue) => issue.level === 'error')).toEqual([])
     expect((await getDb().states.get(wordId))?.coreSenseStats).toBeUndefined()
     expect(await getWord(wordId)).toBeTruthy()
+  })
+  it('0.19.2 并发：本义统计写入必须排在 per-word 写锁之后，不得用旧快照覆盖含义 encounters', async () => {
+    const deck = await createDeck({
+      name: 'core-race',
+      words: [{ headword: 'racer', meanings: [{ cn: '甲' }] }],
+    })
+    const wordId = `${deck.id}:racer`
+    const key = coreSenseStatKey(1, '本义一')
+    // 模拟「含义 encounters 正在写」：先占住该词的写锁，再让本义写入排队。
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const holding = withStatsWriteLock(wordId, async () => {
+      await gate
+    })
+    const clickPromise = recordCoreSenseClick(wordId, { index: 1, label: '本义一' })
+    await new Promise((resolve) => setTimeout(resolve, 25))
+    // 有锁：本义写入仍排队，此时库中不该出现该 key（无锁实现会立刻写进去）。
+    expect((await getCoreSenseStats(wordId))[key]).toBeUndefined()
+    release()
+    await holding
+    await clickPromise
+    expect((await getCoreSenseStats(wordId))[key]).toEqual({ clicks: 1, encounters: 0 })
   })
 })

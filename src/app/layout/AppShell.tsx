@@ -5,10 +5,12 @@ import { bootstrapM2ReadCache, cleanupOldPlans, ensureBuiltinDecks, ensureDefaul
   readContentCounts,
   DEFAULT_PACKS_META_KEY,
   DEFAULT_PACKS_VERSION,
-  applyContentKvToIdbCacheLight, getIdbFactCounts, ensureM4b0Schema, healTodayPlanAfterStartup, markStartupPhase, requestSourceRecovery, getLearningWriteSource, shouldReloadForSourceRecovery, recoverInterruptedWriteSource, ensureLegacyIdbMigratedToSqlite, createFactsPreBackup, ensureRootEtymologyPreinstall, getSettings, restoreSettingsWriteMode, setContentBackupStorage, runContentAutoBackup, scheduleStateCheckpoint, setSettingsCheckpointScheduler, setSqliteFactsCheckpointBridge, flushSqliteFactsCheckpointAuto, ensureContentSourceV15, CONTENT_SOURCE_V15_EVENT, consumeInterruptedContentRestore, isContentMigrationV15Done, hasDurableContentMigrationV15Marker } from '../../data'
+  applyContentKvToIdbCacheLight, getIdbFactCounts, ensureM4b0Schema, healTodayPlanAfterStartup, markStartupPhase, requestSourceRecovery, getLearningWriteSource, shouldReloadForSourceRecovery, recoverInterruptedWriteSource, ensureLegacyIdbMigratedToSqlite, createFactsPreBackup, ensureRootEtymologyPreinstall, getSettings, restoreSettingsWriteMode, setContentBackupStorage, runContentAutoBackup, scheduleStateCheckpoint, setSettingsCheckpointScheduler, setSqliteFactsCheckpointBridge, flushSqliteFactsCheckpointAuto, consumeInterruptedContentRestore, getContentWriteSource, isNativeContentSqliteRuntime, assertContentSchemaVersion, countIdbMutableContent } from '../../data'
+// 0.19 H-3：内容 cache 自愈入口直接取自模块，避免改 data/index.ts（并行任务在同文件加导出）
+import { healContentIdbCacheIfNeeded } from '../../data/content-cache-rebuild'
 import { TAB_ITEMS, tabForPath } from '../routes'
 import { useToast } from '../toast'
-import { createAutoBackupBridge, createPreBackup, ensurePersistentStorage, restoreProgressCheckpointIfEmpty } from '../utils/auto-backup-service'
+import { createAutoBackupBridge, ensurePersistentStorage, restoreProgressCheckpointIfEmpty } from '../utils/auto-backup-service'
 import { createContentBackupStorage } from '../utils/content-backup-storage'
 import { isContentDowngradeError, CONTENT_DOWNGRADE_MESSAGE } from '../utils/content-errors'
 import type { NavIcon } from '../routes'
@@ -21,16 +23,6 @@ import {
   HomeIcon,
   MeIcon,
 } from '../../ui/components/icons'
-
-/** 0.17.8：v15 迁移结果信号（seed 必须等它，不能按固定时间点猜） */
-let v15SettledResolve: ((ok: boolean) => void) | null = null
-const v15SettledPromise = new Promise<boolean>((resolve) => { v15SettledResolve = resolve })
-
-/** 0.16.6：内置词库 seed 完成信号。v15 迁移必须等它结束，否则原生调用会排在 seed 后面超时。 */
-let decksReadyResolve: (() => void) | null = null
-const decksReadyPromise = new Promise<void>((resolve) => {
-  decksReadyResolve = resolve
-})
 
 function TabIcon({ icon }: { icon: NavIcon }) {
   switch (icon) {
@@ -57,9 +49,25 @@ export function AppShell() {
   const { pathname } = useLocation()
   const toast = useToast()
   const isImmersive = pathname === '/study'
-  const [contentMigrating, setContentMigrating] = useState(false)
   const [contentRestoreInterrupted, setContentRestoreInterrupted] = useState(false)
-  const [contentMigrationFailed, setContentMigrationFailed] = useState<string | null>(null)
+  /**
+   * 0.19 H-2：seed 被拦下的原因。
+   * - null：未拦截
+   * - { kind: 'user-content', counts }：IDB 仍有不可再生的用户内容
+   * - { kind: 'probe-failed' }：探测失败，fail-closed 不 seed
+   */
+  const [contentSeedBlocked, setContentSeedBlocked] = useState<
+    | null
+    | { kind: 'user-content'; counts: { total: number; customDecks: number; customWords: number; userOverlays: number; packs: number; packItems: number; rejects: number } }
+    | { kind: 'probe-failed' }
+  >(null)
+  /**
+   * 0.19 H-3：内容 cache 自愈失败的原因（null = 正常/无需自愈）。
+   * 自愈失败必须让用户可见：否则用户看到的是「词库在但词根/笔记/自定义词缺失」且无从判断。
+   */
+  const [contentCacheHealFailed, setContentCacheHealFailed] = useState<{ error: string; code?: string } | null>(null)
+  /** 0.19 H-3：自愈进行中（用户此时看到的内容表可能只填充了一部分） */
+  const [contentCacheHealing, setContentCacheHealing] = useState(false)
 
   // 首次启动种入内置词库（幂等、并发安全；失败时由各页面自身空态兜底）
   // 并清理 7 天前的旧今日计划（SPEC-v2 §6.4，幂等、失败不阻塞）
@@ -115,64 +123,57 @@ export function AppShell() {
     return () => { cancelled = true }
   }, [])
 
-  // 0.15：原生 SQLite 单一事实源 — v15 一次性内容迁移。
-  // 首帧后延迟触发（不阻塞首屏）；Web/非原生直接 skipped；失败保持 IDB 可读并自动重试 1 次。
-  useEffect(() => {
-    let cancelled = false
-    const timers: ReturnType<typeof setTimeout>[] = []
-    const runV15 = async (attempt: number): Promise<void> => {
-      let overlayTimer: ReturnType<typeof setTimeout> | null = attempt === 1 ? setTimeout(() => setContentMigrating(true), 2_500) : null
-      const clearOverlay = () => {
-        if (overlayTimer != null) { clearTimeout(overlayTimer); overlayTimer = null }
-        setContentMigrating(false)
-      }
-      // 0.16.6：等内置词库 seed 完成，避免 v15 的 SQLite 调用排在 1.2 万条写入之后超时
-      await decksReadyPromise.catch(() => undefined)
-      const result = await ensureContentSourceV15({
-        preBackup: async () => {
-          const backup = await createPreBackup()
-          return { ok: backup.ok, ...(backup.error ? { error: backup.error } : {}) }
-        },
-      }).catch((error: unknown) => ({
-        ok: false as const,
-        source: 'idb' as const,
-        error: error instanceof Error ? error.message : String(error),
-      }))
-      clearOverlay()
-      if (cancelled) return
-      try {
-        window.dispatchEvent(new CustomEvent(CONTENT_SOURCE_V15_EVENT, { detail: result }))
-      } catch {
-        /* ignore */
-      }
-      v15SettledResolve?.(Boolean(result.ok))
-      if (result.ok) { setContentMigrationFailed(null); return }
-      try {
-        window.localStorage.setItem('momo:content-v15-diag', JSON.stringify({ at: Date.now(), attempt, ...result }))
-      } catch {
-        /* ignore */
-      }
-      // 启动期失败：静默重试（不重复显示遮罩），等 preinstall/packs 等写入结束后再迁移；最多 4 次。
-      if (!cancelled && attempt < 4) {
-        const delay = Math.min(10_000, 2_000 * attempt)
-        timers.push(setTimeout(() => { if (!cancelled) void runV15(attempt + 1) }, delay))
-        return
-      }
-      // 4 次仍失败：不再无限重试/永久遮罩；保留 IDB 可读，给出可关闭出口，下次启动再试。
-      setContentMigrationFailed(result.error ?? '内容迁移未完成')
-    }
-    timers.push(setTimeout(() => { void runV15(1) }, 5_000))
-    return () => {
-      cancelled = true
-      for (const timer of timers) clearTimeout(timer)
-    }
-  }, [])
-
   // P1-4：内容恢复被 kill 后首次启动只做引导，不从半替换 kv 自动重建
   useEffect(() => {
     void consumeInterruptedContentRestore()
       .then((result) => setContentRestoreInterrupted(result.interrupted))
       .catch(() => undefined)
+  }, [])
+
+  // 0.19 H-3（审计C 高危）：覆盖安装 / WebView 回收 IDB 后，content_kv 非空但 IDB 内容表空/落后 → 自愈。
+  // - 独立 effect，不动上面的 seed 门禁（task-341 负责）；
+  // - 不阻塞首屏：延迟到启动链基本跑完（内含 counts/新鲜度检查，fresh 时只读一次 counts 就跳过）；
+  // - 与 seed 路径的轻量 apply 幂等（同一批 content_kv 行，写同样的值）；
+  // - 自愈失败：写 meta diag + localStorage + 顶部提示，用户可见可重试（下次启动会再试）。
+  useEffect(() => {
+    let cancelled = false
+    let healingIndicator: ReturnType<typeof setTimeout> | null = null
+    const timer = setTimeout(() => {
+      // 自愈是分页 apply：期间 IDB 内容表只填了一部分，UI 可能看到不完整的词库。
+      // 「修复中」提示延迟 1.2s 才显示：新鲜时自愈是秒回（只读几次 counts），不应该闪一下横幅；
+      // 真在修（IDB 内容表为空的覆盖安装）才让用户知道这是暂时状态，不是词丢了。
+      healingIndicator = setTimeout(() => { if (!cancelled) setContentCacheHealing(true) }, 1_200)
+      void healContentIdbCacheIfNeeded()
+        .then((result) => {
+          if (healingIndicator) clearTimeout(healingIndicator)
+          if (cancelled) return
+          setContentCacheHealing(false)
+          if (result.ok) return
+          setContentCacheHealFailed({ error: result.error ?? '内容缓存自愈失败', ...(result.code ? { code: result.code } : {}) })
+          try {
+            window.localStorage.setItem(
+              'momo:content-cache-heal-diag',
+              JSON.stringify({ at: Date.now(), ...result }),
+            )
+          } catch { /* ignore */ }
+        })
+        .catch((error: unknown) => {
+          if (healingIndicator) clearTimeout(healingIndicator)
+          if (cancelled) return
+          setContentCacheHealing(false)
+          const message = error instanceof Error ? error.message : String(error)
+          setContentCacheHealFailed({ error: message })
+          try {
+            window.localStorage.setItem('momo:content-cache-heal-diag', JSON.stringify({ at: Date.now(), error: message }))
+          } catch { /* ignore */ }
+        })
+    }, 6_000)
+    return () => {
+      cancelled = true
+      if (healingIndicator) clearTimeout(healingIndicator)
+      setContentCacheHealing(false)
+      clearTimeout(timer)
+    }
   }, [])
 
   useEffect(() => {
@@ -272,7 +273,6 @@ export function AppShell() {
       .then(() => {
         markStartupPhase('decks')
         bootStage('decks-done')
-        decksReadyResolve?.()
       })
       .then(async () => {
         const restored = await restoreProgressCheckpointIfEmpty().catch((error: unknown) => ({
@@ -309,17 +309,59 @@ export function AppShell() {
         bootStage('seed-block-start')
         try {
           bootStage('seed-counts-start')
-          // 等 v15 结束（事件驱动），最多 60s；避免按固定时间点误判
-          bootStage('seed-wait-v15')
-          await Promise.race([v15SettledPromise, new Promise((resolve) => setTimeout(resolve, 60_000))])
-          bootStage('seed-v15-settled')
+          // 0.17：seed 前必须等 schema 升级/门禁链结束（原 v15 是在 ensureM4b0Schema 之后才跑的，
+          // 这里显式 await 以保持同样的时序保证，避免首启在 schema 未就绪时误判空库/误灌 seed）
+          await startupSqlite
           const counts = await readContentCounts().catch(() => null)
           const liveContent = counts ? Math.max(0, counts.total - counts.deleted) : -1
           bootStage('seed-counts-done', { liveContent })
-          // 0.17.5：改用纯原生 durable marker，避免 IDB 读路径卡住整条链
-          const v15Ready = await hasDurableContentMigrationV15Marker().catch(() => false)
-          bootStage('seed-v15-check', { v15Ready })
-          if (liveContent === 0 && v15Ready) {
+          // 0.17：内容来源是 APK 内置 seed 库（v15 迁移已删除），原生运行时 + 空库即可直接 seed。
+          // 保留原 v15 路径的 schema v3 门禁（不放松数据安全）：schema 不符时绝不灌 seed。
+          const schemaOk = liveContent === 0 && isNativeContentSqliteRuntime()
+            ? await assertContentSchemaVersion().then((result) => result.ok).catch(() => false)
+            : false
+          bootStage('seed-schema-check', { schemaOk })
+          // 0.19 H-2（审计A）：恢复被删 v15 的 `E_V15_LEGACY_KV_EMPTY` 守卫。
+          // 只看 content_kv 是否为空是不够的：若 kv 空但 IDB 仍有用户自定义 deck/词/笔记，
+          // 直接 seed + 后续 cache 重建会把这些 IDB-only 内容**永久删除**（备份也救不回）。
+          // 探测失败按 fail-closed 处理：不 seed，宁可不灌内容也不误删用户数据。
+          let idbMutable: Awaited<ReturnType<typeof countIdbMutableContent>> | null = null
+          let idbProbeFailed = false
+          if (liveContent === 0 && isNativeContentSqliteRuntime() && schemaOk) {
+            try {
+              idbMutable = await countIdbMutableContent()
+            } catch (error) {
+              idbProbeFailed = true
+              bootStage('seed-idb-probe-error', error instanceof Error ? error.message : String(error))
+            }
+          }
+          const idbHasUserContent = idbMutable != null && idbMutable.total > 0
+          bootStage('seed-idb-check', {
+            idbProbeFailed,
+            ...(idbMutable ? { idbMutable } : {}),
+          })
+          if (idbHasUserContent && idbMutable) {
+            // 拒绝 seed：写诊断 + 设置用户可见提示（引导走备份恢复，而不是静默丢内容）
+            setContentSeedBlocked({ kind: 'user-content', counts: idbMutable })
+            try {
+              window.localStorage.setItem(
+                'momo:seed-blocked-diag',
+                JSON.stringify({ at: Date.now(), reason: 'idb-has-mutable-content', liveContent, idbMutable }),
+              )
+            } catch { /* ignore */ }
+            bootStage('seed-blocked-idb-content', idbMutable)
+          } else if (idbProbeFailed) {
+            // 探测失败：fail-closed 不 seed（避免把「读不到」误当「空库」）
+            setContentSeedBlocked({ kind: 'probe-failed' })
+            try {
+              window.localStorage.setItem(
+                'momo:seed-blocked-diag',
+                JSON.stringify({ at: Date.now(), reason: 'idb-probe-failed', liveContent }),
+              )
+            } catch { /* ignore */ }
+            bootStage('seed-blocked-probe-failed')
+          }
+          if (liveContent === 0 && isNativeContentSqliteRuntime() && schemaOk && !idbHasUserContent && !idbProbeFailed) {
             bootStage('seed-call-start')
             const seeded = await seedContentFromAsset()
             bootStage('seed-result', seeded)
@@ -349,10 +391,12 @@ export function AppShell() {
         const runRootPreinstall = () => {
           setTimeout(() => {
             if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
-            void isContentMigrationV15Done().then((ready) => {
-              // v15 未完成时不要写 IDB overlay，否则会让迁移指纹持续变化而反复失败
-              if (ready) void ensureRootEtymologyPreinstall({ nativeOnly: true }).catch(() => undefined)
-            }).catch(() => undefined)
+            // 0.17：原生内容事实源固定 sqlite（v15 迁移已删除），不再需要迁移完成守卫
+            void getContentWriteSource()
+              .then((source) => {
+                if (source === 'sqlite') void ensureRootEtymologyPreinstall({ nativeOnly: true }).catch(() => undefined)
+              })
+              .catch(() => undefined)
           }, 3000)
         }
         if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
@@ -365,7 +409,7 @@ export function AppShell() {
       .then(async () => {
         // 0.11.0 启动性能：内容包 apply 是重活，首帧后延迟，避免冷启动阻塞点击。
         await new Promise((resolve) => setTimeout(resolve, 3000))
-        if (!(await isContentMigrationV15Done())) return
+        if ((await getContentWriteSource()) !== 'sqlite') return
         markStartupPhase('packs-start')
         bootStage('packs-start', { seededFromAsset })
         await dumpBootDiag('packs-start')
@@ -442,10 +486,32 @@ export function AppShell() {
 
   return (
     <div className="app-shell">
-      {contentMigrationFailed ? (
-        <div role="alert" style={{ position: 'sticky', top: 0, zIndex: 9999, background: '#7a4b00', color: '#fff', padding: '10px 14px', fontSize: 13, display: 'flex', gap: 10, alignItems: 'flex-start' }}>
-          <span style={{ flex: 1 }}>内容迁移未完成，当前继续使用 IDB 内容（不会锁死）。可稍后重启应用重试，或到“我的 → 数据”备份后反馈诊断。</span>
-          <button type="button" onClick={() => setContentMigrationFailed(null)} style={{ background: 'transparent', color: '#fff', border: '1px solid rgba(255,255,255,0.7)', borderRadius: 6, padding: '2px 8px' }}>关闭</button>
+      {contentSeedBlocked ? (
+        <div role="alert" style={{ position: 'sticky', top: 0, zIndex: 9999, background: '#7a4b00', color: '#fff', padding: '10px 14px', fontSize: 13, lineHeight: 1.5 }}>
+          {contentSeedBlocked.kind === 'user-content' ? (
+            <>
+              检测到本机仍有 {contentSeedBlocked.counts.total} 条未同步到 SQLite 的自定义内容（词库 {contentSeedBlocked.counts.customDecks}、自定义词 {contentSeedBlocked.counts.customWords}、笔记/助记 {contentSeedBlocked.counts.userOverlays}
+              {contentSeedBlocked.counts.packs + contentSeedBlocked.counts.packItems > 0 ? `、内容包 ${contentSeedBlocked.counts.packs + contentSeedBlocked.counts.packItems}` : ''}
+              {contentSeedBlocked.counts.rejects > 0 ? `、拒绝记录 ${contentSeedBlocked.counts.rejects}` : ''}）。
+              为避免覆盖丢失，本次未导入内置内容。请先到 <Link to="/me" style={{ color: '#fff', textDecoration: 'underline' }}>我的 → 数据</Link> 备份或恢复数据后再继续。
+            </>
+          ) : (
+            <>
+              无法确认本机是否还有自定义内容，为避免误覆盖，本次未导入内置内容。请到{' '}
+              <Link to="/me" style={{ color: '#fff', textDecoration: 'underline' }}>我的 → 数据</Link> 检查或恢复数据后重启应用。
+            </>
+          )}
+        </div>
+      ) : null}
+      {contentCacheHealing && !contentCacheHealFailed ? (
+        <div role="status" style={{ position: 'sticky', top: 0, zIndex: 9999, background: '#2f5d7a', color: '#fff', padding: '10px 14px', fontSize: 13, lineHeight: 1.5 }}>
+          正在修复本机内容缓存（词库/词根/笔记）… 修复期间部分内容可能暂时显示不全，请稍等，不要退出应用。已完成会自动消失。
+        </div>
+      ) : null}
+      {contentCacheHealFailed ? (
+        <div role="alert" style={{ position: 'sticky', top: 0, zIndex: 9999, background: '#8a2b2b', color: '#fff', padding: '10px 14px', fontSize: 13, lineHeight: 1.5 }}>
+          本机内容缓存不完整（词根/笔记/自定义词可能显示不出来），自动修复未成功：{contentCacheHealFailed.error.slice(0, 120)}。
+          请到 <Link to="/me/debug" style={{ color: '#fff', textDecoration: 'underline' }}>我的 → 调试</Link> 点「重建内容缓存」后重启应用。
         </div>
       ) : null}
       {contentRestoreInterrupted ? (
@@ -456,20 +522,6 @@ export function AppShell() {
       <main className={`app-main${isImmersive ? ' app-main--immersive' : ''}`} id="main">
         <Outlet />
       </main>
-      {contentMigrating ? (
-        <div
-          role="alert"
-          aria-live="assertive"
-          style={{
-            position: 'fixed', inset: 0, zIndex: 10000, background: 'rgba(0,0,0,0.55)',
-            display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-            color: '#fff', gap: 12, padding: 24, textAlign: 'center',
-          }}
-        >
-          <strong>正在完成内容迁移…</strong>
-          <span>首次升级需要 1–2 分钟，期间不能评分；完成后自动继续。</span>
-        </div>
-      ) : null}
       {showTabBar ? <TabBar pathname={pathname} /> : null}
       <AutoBackupStartupGate />
       <GeneratedSeedIndicator />

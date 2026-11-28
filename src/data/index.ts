@@ -259,6 +259,8 @@ export {
   AUTO_BACKUP_FLAG_HAD_PROGRESS,
   AUTO_BACKUP_FLAG_LAST_DATE,
   AUTO_BACKUP_KEEP,
+  AUTO_BACKUP_SAFETY_KEEP,
+  AUTO_BACKUP_SAFETY_PROTECT_MS,
   AUTO_BACKUP_MAX_BYTES,
   checkProgressAnomaly,
   deleteAutoBackup,
@@ -970,6 +972,7 @@ export {
   getSqliteFactsManifest,
   restoreSqliteFactsBackup,
   isRestorableBackup,
+  isUserVisibleSqliteBackup,
   createSafetySnapshot,
   deleteSafetySnapshot,
   SQLITE_BACKUP_PREFIX,
@@ -1075,32 +1078,25 @@ export {
   deleteContentRow,
 } from './content-store'
 export type { ContentKind as ContentKvKind, ContentKvRow, ContentListResult, ContentWriteInput } from './content-store'
-export { buildContentMigrationPlan, runContentMigrationBatches, runContentMigrationShadow, runContentMigrationFormal, canSwitchContentWriteSource, finalizeContentWriteCoverage, getContentMigrationState, CONTENT_MIGRATION_STATE_KEY, ensureContentSourceV15, getContentSourceV15Status, CONTENT_SOURCE_V15_EVENT } from './content-migration-plan'
-export type { ContentMigrationStateView, EnsureContentSourceV15Result } from './content-migration-plan'
-export { switchContentWriteSource, rollbackContentWriteSource, resetContentWriteSourceForImport, discardStaleContentKv, reconcileInterruptedContentMigration, ensureContentSourceAfterImport, clearContentWriteSourceEmergency } from './content-switch'
+export { rollbackContentWriteSource, ensureContentSourceAfterImport, clearContentWriteSourceEmergency } from './content-switch'
 export type { ContentSourceAfterImportResult } from './content-switch'
 export { rebuildContentCacheFromSqlite, applyContentKvToIdbCacheLight } from './content-cache-rebuild'
+export { countIdbMutableContent } from './idb-mutable-content'
+export type { IdbMutableContentCounts } from './idb-mutable-content'
 export type { ContentCacheRebuildResult, ContentCacheRebuildTestHooks } from './content-cache-rebuild'
 export {
   getContentWriteSource,
   getLegacyContentWriteSource,
   isNativeContentSqliteRuntime,
-  isContentMigrationV15Done,
-  hasDurableContentMigrationV15Marker,
-  getContentMigrationV15State,
-  invalidateContentMigrationV15Cache,
   saveWordOverlay,
   saveContentEntitiesBatch,
   saveContentEntitiesChunked,
   ContentWriteError,
   CONTENT_WRITE_SOURCE_KEY,
   CONTENT_WRITE_SOURCE_EMERGENCY_KEY,
-  CONTENT_MIGRATION_V15_KEY,
-  CONTENT_V15_MIGRATION_STEP,
 } from './content-write-source'
-export type { ContentEntityRow, SaveContentEntitiesResult, ContentMigrationV15State, ContentMigrationV15Status, ContentMigrationV15From } from './content-write-source'
+export type { ContentEntityRow, SaveContentEntitiesResult } from './content-write-source'
 export type { ContentWriteSource } from './content-write-source'
-export type { ContentMigrationBatch } from './content-migration-plan'
 export { withDataWriteLock, pendingDataWrites } from './write-lock'
 export { diffReplaceDeckWords } from './word-mutation'
 export type {

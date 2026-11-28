@@ -13,13 +13,25 @@ import {
   deleteSqliteBackupManifest,
   listSqliteBackupFiles,
   saveSqliteBackupManifest,
+  SQLITE_AUTO_BACKUP_PREFIX,
   SQLITE_BACKUP_PREFIX,
+  SQLITE_SAFETY_PREFIX,
 } from './sqlite-backup'
 import { exportMigrationText, importMigration } from './import-export'
 import { withDataWriteLock } from './write-lock'
 import { flushStateCheckpoint } from './state-checkpoint'
 
 export const AUTO_BACKUP_KEEP = 7
+/**
+ * 0.16（审计B）：内部 `sqlite-safety-*` 快照的独立保留份数。
+ * 它不属于用户备份，绝不参与 AUTO_BACKUP_KEEP 配额（旧实现每恢复一次就挤掉一份真实自动备份）。
+ */
+export const AUTO_BACKUP_SAFETY_KEEP = 2
+/**
+ * safety 快照的「保护期」：创建不足该时长的快照可能正被某个进行中的恢复/导入当成回滚点，
+ * 并发 prune 必须跳过，避免把别人正在用的回滚点删掉（正常路径由各操作结束时自行清理）。
+ */
+export const AUTO_BACKUP_SAFETY_PROTECT_MS = 10 * 60_000
 /**
  * 0.3.94 热修：20MB 曾按「未压缩迁移 JSON」判断，但实际落盘由原生 gzip，
  * 正常 47MB IndexedDB 的迁移 JSON 可能 >20MB 却压缩后仅几 MB，导致每次误跳过。
@@ -149,6 +161,11 @@ export interface AutoBackupRestoreResult {
   preRestoreName?: string
   report?: ImportReport
   error?: string
+  /**
+   * 0.16（审计B）：数据已恢复但存在非阻断问题（如 cache 重建失败，重启/下轮重建会自愈）。
+   * ok=true 时也可能有该字段，UI 应据此给「已恢复但需重启」的提示，而不是报失败。
+   */
+  warning?: string
 }
 
 function byteLength(text: string): number {
@@ -261,11 +278,17 @@ async function runAutoBackupSqlite(
     }
     await saveSqliteBackupManifest(manifest)
     report('saving')
-    const files = await listSqliteBackupFiles()
+    // prune 需要看到内部 safety 快照才能按独立配额清理（listSqliteBackupFiles 默认隐藏它们）
+    const files = await listSqliteBackupFiles({ includeInternal: true })
     const keep = AUTO_BACKUP_KEEP
     // D-P0-4：只裁剪自动备份（sqlite-auto-* / auto-backup-*.migration），不删手动 sqlite 备份、
     // pre-restore、checkpoint、content、partial；最新有效自动备份始终保留。
-    const autoSqlite = files.filter((file) => file.name.startsWith('sqlite-auto-backup-') || file.name.startsWith('sqlite-safety-'))
+    //
+    // 0.16 中危（审计B）：`sqlite-safety-*` 是恢复/导入/清空前的内部安全快照，**不是**自动备份。
+    // 旧实现把 safety 混进自动备份按 keep 一起裁剪，导致每恢复一次就挤掉一份真实自动备份。
+    // 现在 safety 走独立配额 + 保护期，绝不参与 auto 的 keep 计数。
+    const autoSqlite = files.filter((file) => file.name.startsWith(SQLITE_AUTO_BACKUP_PREFIX))
+    const safetySqlite = files.filter((file) => file.name.startsWith(SQLITE_SAFETY_PREFIX))
     const legacy = bridge.list()
       .filter((entry) => /^auto-backup-.*\.migration\.json(\.gz)?$/.test(entry.name) && entry.size > 0)
       .filter((entry) => !entry.name.includes('checkpoint-') && !entry.name.includes('content-') && !entry.name.includes('pre-restore-') && !entry.name.includes('.partial'))
@@ -282,6 +305,17 @@ async function runAutoBackupSqlite(
       } else {
         bridge.delete(old.name)
       }
+      pruned += 1
+    }
+    // safety 快照独立配额：绝不占自动备份的 keep 名额。只清理「超过保护期的旧快照」，
+    // 保护期内的可能正被进行中的恢复/导入当回滚点（正常路径结束时由操作方自行删除）。
+    const staleSafety = safetySqlite
+      .sort((a, b) => b.mtime - a.mtime)
+      .filter((file) => now - file.mtime > AUTO_BACKUP_SAFETY_PROTECT_MS)
+      .slice(AUTO_BACKUP_SAFETY_KEEP)
+    for (const old of staleSafety) {
+      await deleteSqliteBackupFile(old.name)
+      await deleteSqliteBackupManifest(old.name)
       pruned += 1
     }
     bridge.setFlag(AUTO_BACKUP_FLAG_LAST_DATE, localDateKey(now))

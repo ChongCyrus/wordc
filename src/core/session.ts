@@ -146,6 +146,23 @@ export interface SessionState {
   wcCompletedOnce: boolean
   /** 是否已记录 encounters（一次会话只记一次，见 §4.6） */
   encountersRecorded: boolean
+  /**
+   * 是否已记录**词根/缀** encounters（同一学习实例只记一次）。
+   *
+   * 与 `encountersRecorded` 分开：`tapBoard` 会先把词级 encounters 置 true，而 part 统计是
+   * 进入注释面后由异步 effect 记录的，两者时机不同；合成一个标志会让 part 永远记不上。
+   * 重建会话（加权记忆切换/只记本义/回退浏览）时必须显式继承本标志，否则同一实例会重复 +1。
+   */
+  partEncountersRecorded: boolean
+  /**
+   * 是否已记录**本义**（coreSenseStats）encounters（同一学习实例只记一次）。
+   *
+   * 不能复用 `encountersRecorded`：进入注释面的多条路径（`startAt:'annotation'`、详情页、
+   * 回炉、恢复快照）会直接 `tapBoard` 把词级标志置 true，但那条路径从不记录本义 encounters
+   * ——复用会让本义 encounters 永远为 0，而点击照常 +1，产生 `2/0` 脏数据（task-340）。
+   * 也不能复用 `partEncountersRecorded`（词根缀可能不存在，语义不同）。
+   */
+  coreSenseEncountersRecorded: boolean
   startedAt: number
   /** 用于 UI 判断“刚满、待切换”，由 tapMemory 返回 */
   needsAdvance: boolean
@@ -229,6 +246,13 @@ export function createSession(input: {
   /** 恢复快照中的三拍/收尾状态（旧快照缺省 full/none） */
   savedSubTap?: MemorySubTap
   savedFinalRecall?: FinalRecall
+  /**
+   * 同一学习实例内的会话重建（加权记忆切换 / 只记本义 / 重新读词）要继承
+   * 「part encounters 已记」标志；新一次遇到（回炉/下一词）不要传。
+   */
+  partEncountersRecorded?: boolean
+  /** 同上：本义 encounters 已记标志，同一实例重建时继承 */
+  coreSenseEncountersRecorded?: boolean
   now?: number
 }): SessionState {
   const settings = normalizeSessionSettings(input.settings)
@@ -266,6 +290,8 @@ export function createSession(input: {
     wcCounts,
     wcCompletedOnce,
     encountersRecorded: false,
+    partEncountersRecorded: input.partEncountersRecorded === true,
+    coreSenseEncountersRecorded: input.coreSenseEncountersRecorded === true,
     startedAt: input.now ?? Date.now(),
     needsAdvance: false,
     subTap: input.savedSubTap ?? 'full',
@@ -276,6 +302,35 @@ export function createSession(input: {
 /** 是否应先记录 encounters：UI 在 `tapBoard` 前判断（true → 调 data.recordMeaningEncounters） */
 export function shouldRecordEncounters(state: SessionState): boolean {
   return !state.encountersRecorded
+}
+
+/**
+ * 是否应记录**词根/缀** encounters（进入注释面时由 StudyPage 判断）。
+ * 与词级 `shouldRecordEncounters` 分开：`tapBoard` 已把词级标志置 true，
+ * 这里只认 part 自己的标志，保证同一学习实例只 +1 一次。
+ */
+export function shouldRecordPartEncounters(state: SessionState): boolean {
+  return !state.partEncountersRecorded
+}
+
+/** 标记词根/缀 encounters 已记录（幂等；非注释面也可调用，语义是“本实例已记”） */
+export function markPartEncountersRecorded(state: SessionState): SessionState {
+  if (state.partEncountersRecorded) return state
+  return { ...state, partEncountersRecorded: true }
+}
+
+/**
+ * 是否应记录**本义** encounters（进入注释面时由 UI 判断）。
+ * 只认本义自己的标志，覆盖所有进入注释面的路径（不只 boardTap）。
+ */
+export function shouldRecordCoreSenseEncounters(state: SessionState): boolean {
+  return !state.coreSenseEncountersRecorded
+}
+
+/** 标记本义 encounters 已记录（幂等） */
+export function markCoreSenseEncountersRecorded(state: SessionState): SessionState {
+  if (state.coreSenseEncountersRecorded) return state
+  return { ...state, coreSenseEncountersRecorded: true }
 }
 
 /** board → annotation（整屏点击，300ms 防误触由 UI 做）；非 board 原样返回 */

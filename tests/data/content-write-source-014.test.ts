@@ -33,9 +33,9 @@ describe('0.14 content write source root/notes', () => {
 })
 
 describe('0.14 contentWriteSource protected', () => {
-  it('updateSettings 直写被拒绝；switch 内部允许', async () => {
+  it('updateSettings 直写被拒绝；persistContentWriteSource 内部允许', async () => {
     await resetDatabase()
-    await expect(updateSettings({ 'data.contentWriteSource': 'sqlite' })).rejects.toThrow(/switchContentWriteSource/)
+    await expect(updateSettings({ 'data.contentWriteSource': 'sqlite' })).rejects.toThrow(/已固定|不允许直接改 settings/)
     await persistContentWriteSource('idb')
   })
 })

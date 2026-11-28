@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url'
 const src = (file: string) =>
   readFileSync(fileURLToPath(new URL(`../../src/${file}`, import.meta.url)), 'utf8')
 const hook = src('ui/study/hooks/useStudySession.ts')
+/** 同 task327：loadWordAt 调用被格式化成多行，断言归一化空白后再匹配。 */
+const flatten = (text: string) => text.replace(/\s+/g, ' ')
 const study = src('ui/study/StudyPage.tsx')
 
 describe('task-328 加权勾选立即反映/互斥', () => {
@@ -14,7 +16,9 @@ describe('task-328 加权勾选立即反映/互斥', () => {
     expect(hook).toContain('const updated = await updateSettings({')
     expect(hook).toContain('setSettingsState(updated)')
     expect(hook).toContain('settingsRef.current = updated')
-    expect(hook).toContain('loadWordAt(currentPlan.index, currentPlan, updated, { startAt: \'annotation\' })')
+    expect(flatten(hook)).toContain(
+      "loadWordAt(currentPlan.index, currentPlan, updated, { startAt: 'annotation'",
+    )
     expect(hook).toContain("'memory.weightedCoreSenseOnly': coreOnly")
     expect(hook).toContain("'memory.rootAffixOnly': rootOnly")
   })

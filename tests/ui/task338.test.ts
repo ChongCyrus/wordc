@@ -15,17 +15,17 @@ describe('task-338 0.15 UI 收敛', () => {
     expect(dbg).not.toContain('切换到 SQLite 内容写')
     expect(dbg).not.toContain('完成覆盖自检')
     expect(dbg).not.toContain('回退内容写源到 IDB')
-    expect(dbg).toContain('v15 单一事实源迁移')
     expect(dbg).toContain('contentState?.source')
     expect(dbg).toContain('重建内容缓存')
-    expect(dbg).toContain('清理过期内容库')
   })
 
-  it('首页添加按钮未 ready（迁移 running）禁用+加载态', () => {
-    expect(home).toContain('getContentMigrationState')
-    expect(home).toContain("state?.status === 'running'")
-    expect(home).toContain('addWordsDisabled={contentMigrationRunning}')
-    expect(home).toContain('内容迁移中…')
+  it('0.19：首页不再有内容迁移 running 禁用态（迁移机制已删除）', () => {
+    expect(home).not.toContain('getContentMigrationState')
+    expect(home).not.toContain('contentMigrationRunning')
+    expect(home).not.toContain('内容迁移中…')
+    // 添加今日新单词入口本身保留
+    expect(home).toContain('添加今日新单词')
+    // 卡片组件仍保留可选禁用/加载能力（供其他场景复用）
     expect(card).toContain('addWordsDisabled')
     expect(card).toContain('addWordsLoading')
   })

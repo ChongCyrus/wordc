@@ -32,6 +32,9 @@ import {
   sessionMeaningIdOf,
   sessionSnapshot,
   shouldRecordEncounters,
+  markPartEncountersRecorded,
+  shouldRecordCoreSenseEncounters,
+  markCoreSenseEncountersRecorded,
   tapBoard,
   tapMemory,
   weightedMemoryTotals,
@@ -258,6 +261,16 @@ export interface StudyActions {
   setWeightedMemoryMode: (mode: 'normal' | 'core' | 'root') => Promise<void>
   memoryTap: () => void
   exitMemory: () => void
+  /**
+   * 标记「本次学习实例的词根/缀 encounters 已记录」。
+   * 同一实例内 session 重建会继承该标志，避免返回注释面重复 +1。
+   */
+  markPartEncountersRecorded: (wordId: string) => void
+  /**
+   * 记录本义 encounters（每学习实例一次，任意进入注释面的路径）。
+   * 返回是否真的写入；clicks 仍由 markCoreSense 单独 +1。
+   */
+  recordCoreSenseEncounters: (wordId: string) => Promise<boolean>
   updateStudySettings: (patch: Partial<SettingsMap>) => Promise<void>
   /** 退出学习前调用：立即保存当前记忆进度快照（D15） */
   flushSnapshot: () => Promise<void>
@@ -490,7 +503,11 @@ export function useStudySession(options?: {
       index: number,
       targetPlan: DailyPlan,
       s: AppSettings,
-      opts?: { startAt?: 'board' | 'annotation' },
+      opts?: {
+        startAt?: 'board' | 'annotation'
+        keepPartEncountersRecorded?: boolean
+        keepCoreSenseEncountersRecorded?: boolean
+      },
     ): Promise<boolean> => {
       const wordIds = targetPlan.wordIds
       let cursor = index
@@ -535,6 +552,10 @@ export function useStudySession(options?: {
           word: toSessionWord(sessionSource, s['board.showPhonetic']),
           settings: toSessionSettings(s),
           savedCounts,
+          // 同一学习实例的重建（重载当前词 / 加权模式切换后重开）继承 part encounters 标志；
+          // 换词、回炉、回退浏览都是新实例，保持 false → 会正常记一次。
+          partEncountersRecorded: opts?.keepPartEncountersRecorded === true,
+          coreSenseEncountersRecorded: opts?.keepCoreSenseEncountersRecorded === true,
         })
         // 回退浏览：直接打开注释面（不重复记 encounters）
         if (opts?.startAt === 'annotation') {
@@ -720,28 +741,10 @@ export function useStudySession(options?: {
       return optimistic
     })
     // task-218：本义 encounters 与 c 同一时机；先启动本义，避免 c 事务先完成导致 gate 读到旧值
-    const cachedCoreSenses = (effectiveSemanticsRef.current?.coreSenses ?? [])
-      .map((sense, index) => ({ index: index + 1, label: String(sense.label ?? '').trim() }))
-      .filter((sense) => Boolean(sense.label))
-    const coreEncountersPromise = (async () => {
-      try {
-        const coreSenses =
-          cachedCoreSenses.length > 0
-            ? cachedCoreSenses
-            : ((await getEffectiveContent(next.word.wordId))?.coreSenses ?? [])
-                .map((sense, index) => ({
-                  index: index + 1,
-                  label: String(sense.label ?? '').trim(),
-                }))
-                .filter((sense) => Boolean(sense.label))
-        if (coreSenses.length > 0) {
-          const coreUpdated = await recordCoreSenseEncounters(next.word.wordId, coreSenses)
-          if (mountedRef.current) setCoreSenseStats(coreUpdated.coreSenseStats ?? {})
-        }
-      } catch {
-        // 本义 encounters 失败不阻断学习
-      }
-    })()
+    // task-340：本义 encounters 与 c 同一时机，但改走统一的实例级入口
+    // （同一逻辑也覆盖 startAt:'annotation'/详情页/回炉等不进 boardTap 的路径）。
+    // 先启动本义，避免 c 事务先完成导致 gate 读到旧值。
+    const coreEncountersPromise = recordCoreSenseEncountersForInstance(next.word.wordId)
     try {
       const updated = await recordMeaningEncounters(next.word.wordId, meaningIds)
       if (!mountedRef.current) return
@@ -752,6 +755,72 @@ export function useStudySession(options?: {
       toast(`记录「遇到」次数失败：${errorMessageOf(error)}`)
     }
   }, [applySession, mergeStats, toast])
+
+  /* ---------------- 词根/缀 encounters（每学习实例一次） ---------------- */
+
+  /**
+   * 标记「本次学习实例的词根/缀 encounters 已记录」。
+   *
+   * 必须写回 session 而不是只在 StudyPage 用 ref 去重：会话重建（加权记忆切换 /
+   * 只记本义 / 重新读词）会生成新对象，ref 里的 key 随之失效，导致返回注释面时重复 +1。
+   * 只接受当前词的标记，避免换词后误标到新会话。
+   */
+  const handleMarkPartEncountersRecorded = useCallback((wordId: string) => {
+    const current = sessionRef.current
+    if (!current || current.word.wordId !== wordId) return
+    applySession(markPartEncountersRecorded(current))
+  }, [applySession])
+
+  /* ---------------- 本义 encounters（每学习实例一次，任意进入路径） ---------------- */
+
+  /**
+   * task-340：只要用户**看到了本义**就记一次 encounters，不看从哪条路径进注释面。
+   *
+   * 原来只在 `boardTap`（白板整屏点击）里记，而 `startAt:'annotation'`（回退浏览、
+   * 加权模式切换）、详情页、回炉、恢复快照都会直接 `tapBoard` 跳过 boardTap →
+   * 本义 encounters 永远 0，点击却照常 +1 → `2/0`（clicks>encounters）。
+   *
+   * 幂等由 `session.coreSenseEncountersRecorded` 保证（同一实例重建时继承），
+   * 因此加权记忆往返/详情页重进不会重复 +1；下一词/回炉是新实例，正常记一次。
+   * 返回本次是否真的写入（供 UI 决定是否乐观更新）。
+   */
+  const recordCoreSenseEncountersForInstance = useCallback(async (wordId: string): Promise<boolean> => {
+    const current = sessionRef.current
+    if (!current || current.word.wordId !== wordId) return false
+    if (!shouldRecordCoreSenseEncounters(current)) return false
+    // 并发保护：多个 effect/重建可能在同 tick 触发，只让第一个真正写库。
+    // 注意：**成功后才置 session 标志**，避免冷启动内容未就绪时空手而永久漏记。
+    const inFlight = coreSenseEncountersInFlightRef.current
+    if (inFlight !== null && inFlight.wordId === wordId) return false
+    coreSenseEncountersInFlightRef.current = { wordId }
+    const toSenseRefs = (list: Array<{ label?: string }>) =>
+      list
+        .map((sense, index) => ({ index: index + 1, label: String(sense.label ?? '').trim() }))
+        .filter((sense) => Boolean(sense.label))
+    try {
+      // 优先用已加载语义；冷启动可能还没加载完，回源读 DB（权威源）
+      let senses = toSenseRefs(effectiveSemanticsRef.current?.coreSenses ?? [])
+      if (senses.length === 0) {
+        senses = toSenseRefs((await getEffectiveContent(wordId))?.coreSenses ?? [])
+      }
+      if (senses.length === 0) {
+        // 当前确实没有本义数据（或内容还没就绪）：不置标志，后续 effect 可重试
+        return false
+      }
+      const updated = await recordCoreSenseEncounters(wordId, senses)
+      if (mountedRef.current) setCoreSenseStats(updated.coreSenseStats ?? {})
+      const now = sessionRef.current
+      if (now && now.word.wordId === wordId) applySession(markCoreSenseEncountersRecorded(now))
+      return true
+    } catch {
+      // 记录失败不阻断学习；标志仍是 false，下次进注释面会重试
+      return false
+    } finally {
+      if (coreSenseEncountersInFlightRef.current?.wordId === wordId) {
+        coreSenseEncountersInFlightRef.current = null
+      }
+    }
+  }, [applySession])
 
   /* ---------------- 含义点击（标记不熟） ---------------- */
 
@@ -897,6 +966,8 @@ export function useStudySession(options?: {
                     word: pseudo,
                     settings: current.settings,
                     weightedTotals: built.totals,
+                    partEncountersRecorded: current.partEncountersRecorded,
+                    coreSenseEncountersRecorded: current.coreSenseEncountersRecorded,
                   }),
                 ),
               )
@@ -950,6 +1021,8 @@ export function useStudySession(options?: {
                   word: pseudo,
                   settings: current.settings,
                   weightedTotals: built.totals,
+                  partEncountersRecorded: current.partEncountersRecorded,
+                  coreSenseEncountersRecorded: current.coreSenseEncountersRecorded,
                 }),
               ),
             )
@@ -986,6 +1059,8 @@ export function useStudySession(options?: {
         word: current.word,
         settings: current.settings,
         weightedTotals,
+        partEncountersRecorded: current.partEncountersRecorded,
+        coreSenseEncountersRecorded: current.coreSenseEncountersRecorded,
       })
       const annotated = tapBoard(fresh)
       const next = openMemory(annotated)
@@ -1010,7 +1085,11 @@ export function useStudySession(options?: {
       const nextSettings = { ...loaded, 'memory.weightedCoreSenseOnly': coreOnly }
       settingsRef.current = nextSettings
       await updateSettings({ 'memory.weightedCoreSenseOnly': coreOnly })
-      await loadWordAt(currentPlan.index, currentPlan, nextSettings, { startAt: 'annotation' })
+      await loadWordAt(currentPlan.index, currentPlan, nextSettings, {
+        startAt: 'annotation',
+        keepPartEncountersRecorded: current.partEncountersRecorded,
+        keepCoreSenseEncountersRecorded: current.coreSenseEncountersRecorded,
+      })
       openWeightedNow()
       toast(
         coreOnly
@@ -1040,7 +1119,11 @@ export function useStudySession(options?: {
       })
       if (mountedRef.current) setSettingsState(updated)
       settingsRef.current = updated
-      await loadWordAt(currentPlan.index, currentPlan, updated, { startAt: 'annotation' })
+      await loadWordAt(currentPlan.index, currentPlan, updated, {
+        startAt: 'annotation',
+        keepPartEncountersRecorded: current.partEncountersRecorded,
+        keepCoreSenseEncountersRecorded: current.coreSenseEncountersRecorded,
+      })
       openWeightedNow()
       toast(
         mode === 'core'
@@ -1462,7 +1545,12 @@ export function useStudySession(options?: {
     const plan = planRef.current
     const loadedSettings = settingsRef.current
     if (!current || !plan || !loadedSettings) return
-    await loadWordAt(viewIndexRef.current, plan, loadedSettings, { startAt: 'annotation' })
+    // 只是重读当前词内容（AI 落库/编辑后），仍是同一学习实例 → 继承 part encounters 标志
+    await loadWordAt(viewIndexRef.current, plan, loadedSettings, {
+      startAt: 'annotation',
+      keepPartEncountersRecorded: current.partEncountersRecorded,
+      keepCoreSenseEncountersRecorded: current.coreSenseEncountersRecorded,
+    })
   }, [loadWordAt])
 
   const refreshUserContent = useCallback(async () => {
@@ -1565,6 +1653,8 @@ export function useStudySession(options?: {
   )
 
   const effectiveSemanticsRef = useRef<EffectiveSemantics | null>(null)
+  /** task-340：本义 encounters 写入中的词（并发去重；成功后才置 session 标志） */
+  const coreSenseEncountersInFlightRef = useRef<{ wordId: string } | null>(null)
   useEffect(() => {
     effectiveSemanticsRef.current = effectiveSemantics ?? null
   }, [effectiveSemantics])
@@ -2012,6 +2102,8 @@ export function useStudySession(options?: {
     setWeightedMemoryMode: handleSetWeightedMemoryMode,
       memoryTap: handleMemoryTap,
       exitMemory: handleExitMemory,
+      markPartEncountersRecorded: handleMarkPartEncountersRecorded,
+      recordCoreSenseEncounters: recordCoreSenseEncountersForInstance,
       updateStudySettings: handleUpdateStudySettings,
       flushSnapshot: handleFlushSnapshot,
       goBack: handleGoBack,

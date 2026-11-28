@@ -311,14 +311,12 @@ describe('task-311 P0-2 · settings 包外键不再导致导入失败', () => {
 })
 
 describe('task-311 P0-3 · 失败时收敛 content 写源', () => {
-  it('staging 失败后 content 写源与 learning 写源一致，且清理 contentMigrationState', async () => {
+  it('staging 失败后 content 写源与 learning 写源一致', async () => {
     await resetDatabase()
     await seedDeck('p0-3-deck', ['eta'])
     const raw = await exportMigrationText()
     await persistLearningWriteSource('sqlite')
     const db = getDb()
-    // 模拟导入前存在半迁移状态
-    await db.meta.put({ key: 'contentMigrationState', value: { status: 'running', at: Date.now() }, updatedAt: Date.now() })
     const mock = installMemorySqlite()
     mock.setRows('states', [])
     mock.setRows('plans', [])
@@ -336,7 +334,6 @@ describe('task-311 P0-3 · 失败时收敛 content 写源', () => {
     const { getContentWriteSource } = await import('../../src/data/content-write-source')
     expect(await getContentWriteSource()).toBe('idb')
     expect(getLearningWriteSource()).toBe('idb')
-    expect(await db.meta.get('contentMigrationState')).toBeUndefined()
 
     const diag = (await db.meta.get('import.sqlite.stageDiag'))?.value as
       | { contentSourceBefore?: string; contentConverge?: { ok: boolean; source?: string }; sources?: { content?: unknown } }
@@ -344,5 +341,73 @@ describe('task-311 P0-3 · 失败时收敛 content 写源', () => {
     expect(diag?.contentSourceBefore).toBe('idb')
     expect(diag?.contentConverge?.ok).toBe(true)
     expect(diag?.sources?.content).toBeTruthy()
+  }, 60_000)
+})
+
+describe('0.19 Q1 · staging 失败后 stale 标记不制造内容备份死锁', () => {
+  it('SQLite 回滚成功 → 不标 stale（content_kv 随整库回滚可信），内容备份/恢复不被永久锁死', async () => {
+    await resetDatabase()
+    await seedDeck('q1-rollback-ok', ['zeta'])
+    const raw = await exportMigrationText()
+    await persistLearningWriteSource('sqlite')
+    const db = getDb()
+    const mock = installMemorySqlite()
+    mock.setRows('states', [])
+    mock.setRows('plans', [])
+    mock.setRows('settings', [])
+    mock.setRows('review_logs', [])
+
+    const { CONTENT_KV_STALE_KEY } = await import('../../src/data/content-store')
+    // 失败点放在校验阶段（counts 不一致），但回滚 restoreBackup 成功
+    const failing = {
+      ...stagingImpl(mock),
+      health: async () => ({ ok: true, counts: { states: 999, plans: 0, settings: 0, review_logs: 0 } }),
+    }
+    await expect(
+      importMigration(raw, { strategy: 'replace', preBackup: async () => ({ ok: true }), sqliteStageImpl: failing as never }),
+    ).rejects.toThrow(/counts 不一致/)
+
+    // 关键断言：回滚成功后不得留下 stale，否则内容备份/恢复会永久 fail-closed
+    expect(await db.meta.get(CONTENT_KV_STALE_KEY)).toBeUndefined()
+    const diag = (await db.meta.get('import.contentStaleDiag'))?.value as { restoreOk?: boolean; staleMarked?: boolean; reason?: string } | undefined
+    expect(diag?.restoreOk).toBe(true)
+    expect(diag?.staleMarked).toBe(false)
+    expect(diag?.reason).toBe('sqlite-restored-kv-trusted')
+  }, 60_000)
+
+  it('SQLite 回滚失败 → 仍标 stale（fail-closed 本意保留）', async () => {
+    await resetDatabase()
+    await seedDeck('q1-rollback-fail', ['omega'])
+    const raw = await exportMigrationText()
+    await persistLearningWriteSource('sqlite')
+    const db = getDb()
+    const mock = installMemorySqlite()
+    mock.setRows('states', [])
+    mock.setRows('plans', [])
+    mock.setRows('settings', [])
+    mock.setRows('review_logs', [])
+    // 让回滚也失败，模拟「kv 可能是半截内容」
+    const failing = {
+      ...stagingImpl(mock),
+      restoreBackup: (async () => ({ ok: false, error: 'mock restore fail' })) as never,
+      health: async () => ({ ok: true, counts: { states: 999, plans: 0, settings: 0, review_logs: 0 } }),
+    }
+    await expect(
+      importMigration(raw, { strategy: 'replace', preBackup: async () => ({ ok: true }), sqliteStageImpl: failing as never }),
+    ).rejects.toThrow(/counts 不一致/)
+
+    const { CONTENT_KV_STALE_KEY } = await import('../../src/data/content-store')
+    const diag = (await db.meta.get('import.contentStaleDiag'))?.value as { restoreOk?: boolean; staleMarked?: boolean; reason?: string } | undefined
+    expect(diag?.restoreOk).toBe(false)
+    expect(diag?.reason).toBe('sqlite-rollback-failed-kv-untrusted')
+    // fail-closed 本意：回滚失败时若 content_kv 有 live 行，必须标 stale 阻止据此生成/恢复备份
+    const stale = (await db.meta.get(CONTENT_KV_STALE_KEY))?.value as { reason?: string } | undefined
+    if (diag?.staleMarked) {
+      expect(stale?.reason).toBe('import-staging-failed')
+    } else {
+      // 仅当 content_kv 无 live 行（total==0 或全 tombstone）才允许不标
+      const counts = await (await import('../../src/data/content-store')).readContentCounts()
+      expect(counts.total === 0 || counts.deleted >= counts.total).toBe(true)
+    }
   }, 60_000)
 })

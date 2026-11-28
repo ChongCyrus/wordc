@@ -39,7 +39,19 @@ function matchesWhere(row: Record<string, unknown>, where?: Record<string, unkno
   return Object.entries(where).every(([column, value]) => row[column] === value)
 }
 
-const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
+/**
+ * 深拷贝。注意 **Map 不能用 JSON 克隆**（JSON.stringify(Map) === '{}'）：
+ * 旧实现 clone(tables) 存进 snapshots 后得到 `{}`，restoreDb 时 `for (const ... of snapshot)`
+ * 直接抛 “snapshot is not iterable”，等于快照恢复了空库。这里显式处理 Map。
+ */
+const clone = <T>(value: T): T => {
+  if (value instanceof Map) {
+    const out = new Map()
+    for (const [key, item] of value) out.set(key, clone(item))
+    return out as unknown as T
+  }
+  return JSON.parse(JSON.stringify(value)) as T
+}
 
 export function installMemorySqlite(opts: { userVersion?: number } = {}): MemorySqlite {
   const tables = new Map<string, Array<Record<string, unknown>>>()

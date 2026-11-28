@@ -465,7 +465,7 @@ async function writeSettingsRowsSqlite(rows: SettingRecord[], now: number): Prom
 }
 
 export async function updateSettings(patch: Partial<SettingsMap>, opts: { allowContentWriteSource?: boolean } = {}): Promise<AppSettings> {
-  if ('data.contentWriteSource' in patch && opts.allowContentWriteSource !== true) throw new Error('data.contentWriteSource 只能通过 switchContentWriteSource 切换')
+  if ('data.contentWriteSource' in patch && opts.allowContentWriteSource !== true) throw new Error('data.contentWriteSource 已固定（native=sqlite / web=idb），不允许直接改 settings；仅 persistContentWriteSource 内部可写')
   const db = getDb()
   const now = Date.now()
   const built = buildSettingRows(patch, now)

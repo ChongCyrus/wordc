@@ -237,17 +237,20 @@ export async function rebuildIdbCacheFromSqlite(opts: RebuildCacheOptions = {}):
         }
       }
     }
-    let forcedOverwrite = false
-    if (conflict) {
-      if (opts.force && !dryRun) {
-        // 只标记，真正重写分支在下面统一处理（含 preBackup），不要在这里清掉 conflict 让分支不可达
-        forcedOverwrite = true
-      } else return { ok: false, dryRun, delta: empty, conflict }
-    }
-    if (dryRun) return { ok: true, dryRun: true, delta }
+    // 门禁：有分叉且未显式要求“以 SQLite 为准”时拒绝，不动 IDB/SQLite。
+    // 注意 force 必须在这里放行，否则下面的重写分支会因 conflict 被提前 return 而不可达（11d5d27 的教训）。
+    if (conflict && !opts.force) return { ok: false, dryRun, delta: empty, conflict }
+    // dryRun 只诊断不写：有分叉时仍然如实返回 ok:false + conflict
+    if (dryRun) return conflict ? { ok: false, dryRun: true, delta, conflict } : { ok: true, dryRun: true, delta }
     // C-07/P0：force 模式 = 用户明确“以 SQLite 为准重建 IDB”，不做 delta、不写 SQLite，
     // 也不拿旧 IDB counts 做比对（恢复后 IDB 可能为空/陈旧）。
-    if (opts.force && (conflict || forcedOverwrite) && !dryRun) {
+    //
+    // 0.16 P0（审计B 阻断）：这里**只看 force**，不再看 conflict/forcedOverwrite。
+    // 「清空后从备份恢复」场景下 IDB facts 全空（或已过期），上面的分叉检测循环零次执行、
+    // conflict 恒 undefined；若把重写分支挂在 conflict 上，force 永远不可达 → 落到普通 delta 路径
+    // → counts 门禁（IDB 0 vs SQLite N）拒绝 → restoreSqliteFactsBackup 明明已换库却报 ok:false。
+    // force 的语义本来就是“以 SQLite 为准”，两个分支（有 conflict / 空 IDB 无 conflict）都必须能进。
+    if (opts.force && !dryRun) {
       if (!opts.preBackup) return { ok: false, dryRun, delta: empty, conflict, error: '强制以 SQLite 为准重建前必须备份' }
       const backup = await opts.preBackup()
       if (backup && backup.ok === false) return { ok: false, dryRun, delta: empty, conflict, error: `预备份失败：${backup.error ?? '未知错误'}` }

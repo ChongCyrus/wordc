@@ -8,8 +8,7 @@ import './test-utils'
 import { afterEach, describe, expect, it } from 'vitest'
 import { getDb, resetDatabase, setSqliteTransport } from '../../src/data'
 import { ensureContentSourceAfterImport } from '../../src/data/content-switch'
-import { invalidateContentMigrationV15Cache, CONTENT_MIGRATION_V15_KEY } from '../../src/data/content-write-source'
-import { clearIdbCacheDirty } from '../../src/data/idb-cache'
+import { clearIdbCacheDirty, noteContentIdbCacheApplied } from '../../src/data/idb-cache'
 
 afterEach(() => {
   setSqliteTransport(null)
@@ -20,10 +19,8 @@ describe('回归：导入后差集不会误删有效 overlay', () => {
   it('IDB 词只有 senseMnemonics 时，content_kv 的 word-overlay 行被判 stale 并删除', async () => {
     await resetDatabase()
     ;(globalThis as unknown as { MomoBridge?: unknown }).MomoBridge = { isNativeApp: () => 'momo-apk' }
-    invalidateContentMigrationV15Cache()
     const db = getDb()
-    // 原生 SQLite（mock）：migration_state 无行 → isContentMigrationV15Done 回退 IDB mirror=done
-    await db.meta.put({ key: CONTENT_MIGRATION_V15_KEY, value: { status: 'done', at: 1 }, updatedAt: 1 })
+    // 原生 SQLite（mock）：MomoBridge=momo-apk + transport 可用 → 写源判定恒 sqlite
     await clearIdbCacheDirty({ generation: 0, sqliteUserVersion: 3, dirty: false })
 
     // IDB cache：该词只有 senseMnemonics（不在 tombstoneStaleContentKvEntities 的窄字段表里）
@@ -57,8 +54,13 @@ describe('回归：导入后差集不会误删有效 overlay', () => {
       },
     })
 
+    // 0.19 H-1：`ensureContentSourceAfterImport` 的 fail-closed 门禁已从
+    // 「IdbCacheMeta.dirty」改为「内容 freshness（非脏 + appliedRevision===content_kv revision + live 一致）」。
+    // 本用例验的是「差集不会误删有效 overlay」，不是「门禁能拦陈旧 cache」，
+    // 因此这里先显式标记内容 cache 与 content_kv（revision 5 / live 1）对齐，再断言 tombstone 行为。
+    await noteContentIdbCacheApplied({ revision: 5, live: 1, full: true })
     const result = await ensureContentSourceAfterImport()
-    expect(result.ok).toBe(true)
+    expect(result.ok, result.error ?? '').toBe(true)
     // 复现：唯一事实源里的有效 overlay 行被当成 stale 写 tombstone
     const tombstoned = writes.flatMap((row) => row.deletes ?? [])
     expect(tombstoned).not.toContain('word-overlay:w1')

@@ -8,6 +8,7 @@ import { ActionBar } from '../../src/ui/study/components/ActionBar'
 import { CompletionPage } from '../../src/ui/study/components/CompletionPage'
 import { StudyTopBar } from '../../src/ui/study/components/StudyTopBar'
 import { BackRevertNotice } from '../../src/ui/study/components/BackRevertNotice'
+import { clickRatioLabel } from '../../src/ui/study/lib/familiarity-display'
 import {
   familiarityBand,
   familiarityPercentLabel,
@@ -663,5 +664,42 @@ describe('不熟悉度展示映射（5 档 / 宽度 / 文案）', () => {
   it('百分比取整文案', () => {
     expect(familiarityPercentLabel(2 / 3)).toBe('67%')
     expect(familiarityPercentLabel(1)).toBe('100%')
+  })
+})
+
+describe('task-339 本义卡分数守卫', () => {
+  it('clickRatioLabel：encounters=0 不显示；encounters>0 显示原始 clicks（可 >encounters）', () => {
+    expect(clickRatioLabel(0, 0)).toBe('')
+    expect(clickRatioLabel(2, 0)).toBe('')
+    expect(clickRatioLabel(3, 5)).toBe('3/5 ')
+    // 同一实例内点两次只遇到一次：显示 2/1，不截断成 1/1（否则重复点击看起来没反应）
+    expect(clickRatioLabel(5, 2)).toBe('5/2 ')
+    expect(clickRatioLabel(0, 4)).toBe('0/4 ')
+  })
+
+  it('本义卡 encounters=0 不渲染 0/0，encounters>0 渲染原始 clicks', () => {
+    const html = render(
+      createElement(AnnotationStage, {
+        headword: 'catch',
+        showPhonetic: false,
+        coreSenses: [{ label: '抓住' }, { label: '捕获物' }, { label: '感染疾病' }],
+        coreSenseStatsByIndex: {
+          1: { clicks: 0, encounters: 0 },
+          2: { clicks: 2, encounters: 0 },
+          3: { clicks: 5, encounters: 2 },
+        },
+        meanings: [],
+        examples: [],
+        mnemonics: [],
+        phrases: [],
+        showPhrases: false,
+        onSpeak: () => undefined,
+        onMarkMeaning: () => undefined,
+      }),
+    )
+    expect(html).not.toContain('0/0')
+    expect(html).not.toContain('2/0')
+    expect(html).toContain('5/2 ')
+    expect(html).not.toContain('2/2')
   })
 })

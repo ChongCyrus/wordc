@@ -10,13 +10,15 @@ const dbg = readFileSync(
 )
 
 describe('task-336 0.14 内容存储调试 UI 骨架', () => {
-  it('只读展示 contentWriteSource/迁移状态/counts/revision', () => {
+  it('只读展示 contentWriteSource/counts/revision（0.19：迁移状态已删除）', () => {
     expect(dbg).toContain('getContentWriteSource')
-    expect(dbg).toContain('CONTENT_MIGRATION_STATE_KEY')
     expect(dbg).toContain('readContentCounts')
     expect(dbg).toContain('contentState?.source')
-    expect(dbg).toContain('迁移状态')
     expect(dbg).toContain('revision')
+    // 0.19：0.14 迁移状态与 stale 清理入口已随迁移机制删除
+    expect(dbg).not.toContain('CONTENT_MIGRATION_STATE_KEY')
+    expect(dbg).not.toContain('迁移状态')
+    expect(dbg).not.toContain('清理过期内容库')
   })
 
   it('只读状态/刷新/可展开，动作已收敛', () => {

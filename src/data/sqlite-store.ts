@@ -259,11 +259,15 @@ export async function ensureM4b0Schema(opts: M4b0SchemaOptions = {}): Promise<M4
   const { getIdbCacheMeta, writeIdbCacheMeta } = await import('./idb-cache')
   const epoch = await getDataEpoch()
   const existing = await getIdbCacheMeta()
+  // 0.19 H-1（审计C）：这里只校验 facts counts（states/plans/settings/review_logs），
+  // 所以只能清 facts 的 dirty。`writeIdbCacheMeta` 会从现有 meta 继承 `content`，
+  // 内容 cache 的新鲜度不会被这条路径无条件抹成 clean。
   await writeIdbCacheMeta({
     generation: existing?.generation ?? epoch,
     sqliteUserVersion: SQLITE_SCHEMA_VERSION,
     rebuiltAt: existing?.rebuiltAt ?? Date.now(),
     dirty: false,
+    reason: 'm4b0-schema-verified-facts',
   })
   return { ok: true, userVersion, counts, migrationDone, cacheUpdated: true }
 }

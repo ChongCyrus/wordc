@@ -48,6 +48,15 @@ export function isRestorableBackup(manifest: SqliteBackupManifest | null | undef
   return Boolean(manifest && manifest.integrityOk === true && Number(manifest.bytes ?? 0) > 0 && Number(manifest.counts?.states ?? 0) > 0)
 }
 
+/**
+ * 0.16 中危（审计B）：用户可见/可恢复的 SQLite 备份 = 手动备份或自动备份。
+ * `sqlite-safety-*` 是恢复/导入/清空前拍的内部快照，**不得**出现在恢复候选里
+ * （否则用户会把内部快照当备份恢复，且它们会挤占自动备份配额）。
+ */
+export function isUserVisibleSqliteBackup(name: string): boolean {
+  return (name.startsWith(SQLITE_BACKUP_PREFIX) || name.startsWith(SQLITE_AUTO_BACKUP_PREFIX)) && !name.startsWith(SQLITE_SAFETY_PREFIX)
+}
+
 /** 备份：先写 .partial 名 → native 返回 → integrity/bytes 校验 → 返回 manifest；失败不登记 */
 export async function createSqliteFactsBackup(name?: string): Promise<CreateSqliteBackupResult> {
   const now = Date.now()
@@ -199,40 +208,59 @@ async function writeRestoreDiag(patch: Record<string, unknown>): Promise<void> {
 }
 
 export interface RestoreSqliteBackupResult {
+  /** 整条恢复链（换库 + cache 重建 + 写源修复）是否全部成功 */
   ok: boolean
+  /**
+   * 0.16 P0（审计B）：`restoreDb` 是否已成功把当前库替换成备份库。
+   *
+   * 与 `ok` 分开的理由：`restoreDb` 是**不可逆的整库替换**，一旦成功，SQLite 里已经是备份数据；
+   * 后面 cache 重建/写源修复即使失败，也不能再把这个结果当成“恢复失败”——
+   * 否则调用方会（a）把内容 kv 误标 stale、（b）把写源置回 idb 造成双源分叉、（c）让用户重试。
+   * 调用方判断“数据是否已回到备份”必须用本字段，而不是 `ok`。
+   * 只要进过 restoreDb，本字段一定是布尔值（替换成功 true / 失败或回滚 false）。
+   */
+  restoredDb?: boolean
   counts?: { states: number; plans: number; settings: number; reviewLogs: number }
   beforeCounts?: { states: number; plans: number; settings: number; reviewLogs: number }
   error?: string
-  blockedBy?: string
+  /** ok=false 但 restoredDb=true 时：库已替换，仅 cache 重建/写源修复失败的原因 */
+  repairError?: string
+}
+
+export interface RestoreSqliteBackupOptions {
+  preBackup?: () => Promise<void | { ok: boolean; error?: string }>
+  skipWriteLock?: boolean
+  /** 只跳过「以 SQLite 为准重建 IDB cache」；写源修复/stale 清除仍按 restoredDb 独立执行 */
+  skipCacheRebuild?: boolean
+  /**
+   * @deprecated 语义过大（会连写源修复、stale 清除一起跳过，审计B 中危项）。
+   * 保留为 `skipCacheRebuild` 的兼容别名：只跳 cache 重建。
+   */
+  skipPostRestoreCacheRebuild?: boolean
+  allowEmptySafety?: boolean
+  allowEmptyCurrent?: boolean
 }
 
 /** M5：恢复 SQLite facts 备份（native restoreDb 由 arch 实现） */
 export async function restoreSqliteFactsBackup(
   input: { manifest?: SqliteBackupManifest; path?: string },
-  opts: { preBackup?: () => Promise<void | { ok: boolean; error?: string }>; skipWriteLock?: boolean; skipPostRestoreCacheRebuild?: boolean; allowEmptySafety?: boolean; allowEmptyCurrent?: boolean; quiescentTimeoutMs?: number } = {},
+  opts: RestoreSqliteBackupOptions = {},
 ): Promise<RestoreSqliteBackupResult> {
-  // R4 关键：必须先等内容迁移静止，再获取 DataWriteLock。
-  // 若在 withDataWriteLock 内等待，v15 持锁时 restore 等锁、v15 等 restore 静止 → 死锁（真机 >60s 卡死）。
-  const quiescent = await (await import('./content-migration-plan')).waitForContentMigrationQuiescent({ timeoutMs: opts.quiescentTimeoutMs })
-  if (!quiescent.ok) {
-    await writeRestoreDiag({ quiescentState: quiescent.state, error: quiescent.error, blockedBy: 'content-migration' })
-    return { ok: false, error: quiescent.error ?? '内容迁移未静止', blockedBy: 'content-migration' }
-  }
+  // 0.19：v15 内容迁移已删除，不再有「内容迁移进行中」需要等待（原 quiescent 前置已移除）
   if (opts.skipWriteLock) return restoreSqliteFactsBackupInner(input, opts)
   return withDataWriteLock(() => restoreSqliteFactsBackupInner(input, opts))
 }
 
 async function restoreSqliteFactsBackupInner(
   input: { manifest?: SqliteBackupManifest; path?: string },
-  opts: { preBackup?: () => Promise<void | { ok: boolean; error?: string }>; skipPostRestoreCacheRebuild?: boolean; allowEmptySafety?: boolean; allowEmptyCurrent?: boolean } = {},
+  opts: RestoreSqliteBackupOptions = {},
 ): Promise<RestoreSqliteBackupResult> {
-  const quiescent = { ok: true, state: 'done' }
   if (!opts.preBackup) return { ok: false, error: '恢复前必须完成预备份' }
   const backup = await opts.preBackup()
   if (backup && backup.ok === false) return { ok: false, error: `预备份失败：${backup.error ?? '未知'}` }
   if (input.manifest) {
     const pre = await preflightSqliteRestore(input.manifest, { allowEmpty: opts.allowEmptySafety === true })
-    if (!pre.ok) { await writeRestoreDiag({ quiescentState: quiescent.state, targetManifestCounts: input.manifest.counts, error: pre.error }); return { ok: false, error: pre.error } }
+    if (!pre.ok) { await writeRestoreDiag({ targetManifestCounts: input.manifest.counts, error: pre.error }); return { ok: false, error: pre.error } }
   }
   const beforeHealth = await healthForRestore(10_000)
   const beforeCounts = extractSqliteCounts(beforeHealth as never) ?? undefined
@@ -242,7 +270,7 @@ async function restoreSqliteFactsBackupInner(
   let safety: Awaited<ReturnType<typeof createSqliteFactsBackup>> | null = null
   try { safety = await createSafetySnapshot() } catch { safety = null }
   if (!safety?.ok || !safety.manifest?.path) {
-    await writeRestoreDiag({ quiescentState: quiescent.state, safetyCounts: safety?.manifest?.counts, preBackupMode: 'ok', error: '无法创建恢复前安全快照，已拒绝恢复' })
+    await writeRestoreDiag({ safetyCounts: safety?.manifest?.counts, preBackupMode: 'ok', error: '无法创建恢复前安全快照，已拒绝恢复' })
     return { ok: false, error: '无法创建恢复前安全快照，已拒绝恢复', ...(beforeCounts ? { beforeCounts } : {}) }
   }
   // 清空后首次恢复：当前库本来就是空的，空 safety 是正确回滚点（回滚=回到清空态），应允许；
@@ -253,7 +281,7 @@ async function restoreSqliteFactsBackupInner(
     // 挤掉/掩盖真正的有效备份。
     await deleteSqliteBackupFile(safety.manifest.name).catch(() => undefined)
     await deleteSqliteBackupManifest(safety.manifest.name).catch(() => undefined)
-    await writeRestoreDiag({ quiescentState: quiescent.state, safetyCounts: safety.manifest.counts, preBackupMode: 'ok', error: '当前 SQLite 为空，无法创建恢复前安全快照（回滚会回到空库），已拒绝恢复' })
+    await writeRestoreDiag({ safetyCounts: safety.manifest.counts, preBackupMode: 'ok', error: '当前 SQLite 为空，无法创建恢复前安全快照（回滚会回到空库），已拒绝恢复' })
     return { ok: false, error: '当前 SQLite 为空，无法创建恢复前安全快照（回滚会回到空库），已拒绝恢复', ...(beforeCounts ? { beforeCounts } : {}) }
   }
   const rollbackRestoredDb = async (): Promise<boolean> => {
@@ -265,6 +293,12 @@ async function restoreSqliteFactsBackupInner(
     } catch { return false }
   }
   let restoreAttempted = false
+  // 0.16 P0（审计B）：「库已替换且校验通过」与「恢复链整体成功」分开记。
+  // 一旦为 true，后面 cache 重建/写源修复失败也不能再当成“恢复失败”（库已经是备份数据）。
+  let restoredDb = false
+  // 回滚失败时 safety 快照是恢复前唯一的数据副本，绝不能清理掉。
+  let keepSafetyForManualRecovery = false
+  const skipCacheRebuild = opts.skipCacheRebuild === true || opts.skipPostRestoreCacheRebuild === true
   try {
     restoreAttempted = true
     const response = await callBackupBridge({
@@ -274,18 +308,21 @@ async function restoreSqliteFactsBackupInner(
     })
     if (response.ok === false) {
       const rolled = await rollbackRestoredDb()
-      return { ok: false, error: `native restoreDb 失败${rolled ? '（已回滚）' : '；回滚失败，请立即从备份恢复'}`, ...(beforeCounts ? { beforeCounts } : {}) }
+      keepSafetyForManualRecovery = !rolled
+      return { ok: false, restoredDb: false, error: `native restoreDb 失败${rolled ? '（已回滚）' : '；回滚失败，请立即从备份恢复'}`, ...(beforeCounts ? { beforeCounts } : {}) }
     }
     const health = await healthForRestore(10_000)
     const counts = extractSqliteCounts(health as never)
     if (Number(health.userVersion ?? 0) !== SQLITE_SCHEMA_VERSION) {
       const rolled = await rollbackRestoredDb()
-      return { ok: false, error: `恢复后 schema 版本不一致${rolled ? '，已回滚' : '；回滚失败，请立即从备份恢复'}`, ...(beforeCounts ? { beforeCounts } : {}) }
+      keepSafetyForManualRecovery = !rolled
+      return { ok: false, restoredDb: false, error: `恢复后 schema 版本不一致${rolled ? '，已回滚' : '；回滚失败，请立即从备份恢复'}`, ...(beforeCounts ? { beforeCounts } : {}) }
     }
     const integrity = await integrityForRestore(30_000)
     if (integrity.integrityOk === false) {
       const rolled = await rollbackRestoredDb()
-      return { ok: false, error: `恢复后 integrity 失败${rolled ? '，已回滚' : '；回滚失败，请立即从备份恢复'}`, ...(beforeCounts ? { beforeCounts } : {}) }
+      keepSafetyForManualRecovery = !rolled
+      return { ok: false, restoredDb: false, error: `恢复后 integrity 失败${rolled ? '，已回滚' : '；回滚失败，请立即从备份恢复'}`, ...(beforeCounts ? { beforeCounts } : {}) }
     }
     if (input.manifest && counts) {
       // 设备本地 settings（token/apiKey/autoBackup 等）可能比备份多，不能因此判定恢复失败；
@@ -295,13 +332,16 @@ async function restoreSqliteFactsBackupInner(
         counts.reviewLogs !== input.manifest.counts.reviewLogs
       ) {
         const rolled = await rollbackRestoredDb()
+        keepSafetyForManualRecovery = !rolled
         await writeRestoreDiag({ targetManifestCounts: input.manifest.counts, actualCounts: counts, beforeCounts, rolled })
-        return { ok: false, error: `恢复后 facts counts 与 manifest 不一致${rolled ? '，已回滚' : '；回滚失败，请立即从备份恢复'}（manifest states=${input.manifest.counts.states}/logs=${input.manifest.counts.reviewLogs}，实际 states=${counts.states}/logs=${counts.reviewLogs}；plans 为日期派生、settings 为设备本地，均不参与严格校验）`, counts, ...(beforeCounts ? { beforeCounts } : {}) }
+        return { ok: false, restoredDb: false, error: `恢复后 facts counts 与 manifest 不一致${rolled ? '，已回滚' : '；回滚失败，请立即从备份恢复'}（manifest states=${input.manifest.counts.states}/logs=${input.manifest.counts.reviewLogs}，实际 states=${counts.states}/logs=${counts.reviewLogs}；plans 为日期派生、settings 为设备本地，均不参与严格校验）`, counts, ...(beforeCounts ? { beforeCounts } : {}) }
       }
       if (counts.plans !== input.manifest.counts.plans) {
         await writeRestoreDiag({ targetManifestCounts: input.manifest.counts, actualCounts: counts, beforeCounts, plansDiff: counts.plans - input.manifest.counts.plans, note: 'plans 差异不阻断恢复' })
       }
     }
+    // 到这里：restoreDb 已成功、schema/integrity/facts counts 全部校验通过 → 当前库就是备份数据。
+    restoredDb = true
     // R3：先让旧 cache 失效（epoch + dirty），再重建；避免重建成功后被标脏
     try {
       const { bumpDataEpoch } = await import('./data-epoch')
@@ -309,37 +349,79 @@ async function restoreSqliteFactsBackupInner(
       const { markIdbCacheDirty } = await import('./idb-cache')
       await markIdbCacheDirty('sqlite-facts-restored')
     } catch { /* 继续重建 */ }
-    if (!opts.skipPostRestoreCacheRebuild) try {
-      const { rebuildIdbCacheFromSqlite } = await import('./cache-rebuild')
-      const rebuilt = await rebuildIdbCacheFromSqlite({ unsafe: true, skipWriteLock: true, force: true, preBackup: async () => ({ ok: true }) })
-      if (!rebuilt.ok) {
-        return { ok: false, error: `恢复后 cache 重建失败：${rebuilt.error ?? rebuilt.conflict ?? '未知'}`, ...(counts ? { counts } : {}), ...(beforeCounts ? { beforeCounts } : {}) }
+
+    // ---- 1) cache 重建：可被 skipCacheRebuild 跳过 ----
+    let cacheError: string | undefined
+    if (!skipCacheRebuild) {
+      try {
+        const { rebuildIdbCacheFromSqlite } = await import('./cache-rebuild')
+        // force 语义 = 以 SQLite 为准：无论 IDB 是空、分叉还是已有数据，都必须走全量重写。
+        const rebuilt = await rebuildIdbCacheFromSqlite({ unsafe: true, skipWriteLock: true, force: true, preBackup: async () => ({ ok: true }) })
+        if (!rebuilt.ok) cacheError = `恢复后 cache 重建失败：${rebuilt.error ?? rebuilt.conflict ?? '未知'}`
+      } catch (error) {
+        cacheError = `恢复后写源/cache 修复失败：${error instanceof Error ? error.message : String(error)}`
       }
+    }
+
+    // ---- 2) 写源 / stale 修复：只看 restoredDb，不被 cache 重建结果阻断 ----
+    // 库已经是备份数据，写源必须回到 sqlite、content_kv 的「不可信」前提已消失；
+    // 若因 cache 重建失败把这两步一起跳过，会造成 learning=idb 双源分叉 + contentKvStale 死锁（审计B）。
+    let repairError: string | undefined
+    try {
       const { persistLearningWriteSource } = await import('./learning-write-source')
       await persistLearningWriteSource('sqlite').catch(() => undefined)
       const { persistSettingsWriteMode } = await import('./settings.repo')
       await persistSettingsWriteMode('sqlite').catch(() => undefined)
-      // 重建成功即 clean（显式写回，防止并发标脏）
-      const { writeIdbCacheMeta } = await import('./idb-cache')
-      const { getDataEpoch } = await import('./data-epoch')
-      await writeIdbCacheMeta({ generation: await getDataEpoch(), sqliteUserVersion: SQLITE_SCHEMA_VERSION, rebuiltAt: Date.now(), dirty: false, reason: 'restore-rebuilt' }).catch(() => undefined)
-    } catch (error) {
-      return { ok: false, error: `恢复后写源/cache 修复失败：${error instanceof Error ? error.message : String(error)}`, ...(counts ? { counts } : {}), ...(beforeCounts ? { beforeCounts } : {}) }
-    }
-    // 恢复旧 facts DB 可能丢失 v15 durable marker；不能再用旧 IDB mirror 假装内容已迁移
-    try {
-      const { hasDurableContentMigrationV15Marker, invalidateContentMigrationV15Cache, CONTENT_MIGRATION_V15_KEY } = await import('./content-write-source')
-      if (!(await hasDurableContentMigrationV15Marker())) {
-        await (await import('./db')).getDb().meta.delete(CONTENT_MIGRATION_V15_KEY).catch(() => undefined)
-        invalidateContentMigrationV15Cache()
-        const { persistContentWriteSource } = await import('./content-write-source')
-        await persistContentWriteSource('idb').catch(() => undefined)
+      // 只有「cache 真的被重建过且成功」才能写 clean；skipCacheRebuild 时 cache 仍是旧数据，
+      // 必须保持 dirty（fail-closed），否则读路径会信任陈旧 cache。
+      if (!cacheError && !skipCacheRebuild) {
+        // 重建成功即 clean（显式写回，防止并发标脏）
+        const { writeIdbCacheMeta } = await import('./idb-cache')
+        const { getDataEpoch } = await import('./data-epoch')
+        await writeIdbCacheMeta({ generation: await getDataEpoch(), sqliteUserVersion: SQLITE_SCHEMA_VERSION, rebuiltAt: Date.now(), dirty: false, reason: 'restore-rebuilt' }).catch(() => undefined)
       }
-    } catch { /* 恢复本身已成功，cache 失效失败由下次启动对账兜底 */ }
-    return { ok: true, ...(counts ? { counts } : {}), ...(beforeCounts ? { beforeCounts } : {}) }
+      // 0.19 Q1：restoreDb 是整库文件替换，content_kv 也一起回滚到备份时刻的一致状态，
+      // 「kv 不可信」的前提消失 → 必须清除 stale，否则用户会永久卡在「无法生成/恢复内容备份」。
+      // 这是 stale 的唯一真实修复路径（原 discardStaleContentKv 在 native 恒拒绝，已删除）。
+      const { CONTENT_KV_STALE_KEY } = await import('./content-store')
+      await getDb().meta.delete(CONTENT_KV_STALE_KEY).catch(() => undefined)
+    } catch (error) {
+      repairError = `恢复后写源修复失败：${error instanceof Error ? error.message : String(error)}`
+    }
+    await writeRestoreDiag({ restoredDb, skippedCacheRebuild: skipCacheRebuild, cacheError, repairError, counts, beforeCounts }).catch(() => undefined)
+    if (cacheError) {
+      // 库已换成功、只有 cache 没重建：诚实返回 ok:false + restoredDb:true，由调用方决定降级。
+      return { ok: false, restoredDb, error: cacheError, ...(repairError ? { repairError } : {}), ...(counts ? { counts } : {}), ...(beforeCounts ? { beforeCounts } : {}) }
+    }
+    if (repairError) {
+      return { ok: false, restoredDb, error: repairError, repairError, ...(counts ? { counts } : {}), ...(beforeCounts ? { beforeCounts } : {}) }
+    }
+    return { ok: true, restoredDb, ...(counts ? { counts } : {}), ...(beforeCounts ? { beforeCounts } : {}) }
   } catch (error) {
     const rolled = restoreAttempted ? await rollbackRestoredDb() : false
-    return { ok: false, error: `${error instanceof Error ? error.message : String(error)}${rolled ? '（已回滚）' : ''}`, ...(beforeCounts ? { beforeCounts } : {}) }
+    keepSafetyForManualRecovery = restoreAttempted && !rolled
+    return { ok: false, restoredDb: false, error: `${error instanceof Error ? error.message : String(error)}${rolled ? '（已回滚）' : ''}`, ...(beforeCounts ? { beforeCounts } : {}) }
+  } finally {
+    // 0.16 中危（审计B）：safety 快照是内部文件，恢复结束（成功或已回滚）必须清理，
+    // 否则它会残留在备份目录、混进恢复候选并挤占自动备份配额。
+    // 唯一例外：回滚也失败时，它是恢复前数据的最后副本 → 保留并在 diag 里留下文件名/路径，
+    // 供人工按路径恢复（内部前缀不进用户候选列表）。
+    if (keepSafetyForManualRecovery) {
+      // 用独立 meta key，避免覆盖 restore.diag 里已有的失败归因字段
+      await getDb().meta.put({
+        key: 'restore.safetyRetained',
+        value: {
+          at: Date.now(),
+          name: safety?.manifest?.name,
+          path: safety?.manifest?.path,
+          counts: safety?.manifest?.counts,
+          note: '回滚失败，已保留恢复前安全快照供手动恢复（内部前缀，不在恢复候选列表）',
+        },
+        updatedAt: Date.now(),
+      }).catch(() => undefined)
+    } else {
+      await deleteSafetySnapshot(safety?.manifest).catch(() => undefined)
+    }
   }
 }
 
@@ -356,7 +438,14 @@ export interface SqliteBackupFileEntry {
 
 const MANIFEST_KEY = (name: string) => `sqliteBackup.manifest:${name}`
 
-export async function listSqliteBackupFiles(): Promise<SqliteBackupFileEntry[]> {
+/**
+ * M5：native sqlite-backups 目录文件列表（自动备份/UI 用）。
+ *
+ * 0.16 中危（审计B）：`sqlite-safety-*` 是内部安全快照，默认**不返回**——
+ * 任何 UI/候选列表都不该看到它。只有 prune/诊断这类内部维护路径显式传
+ * `{ includeInternal: true }` 才拿得到。
+ */
+export async function listSqliteBackupFiles(opts: { includeInternal?: boolean } = {}): Promise<SqliteBackupFileEntry[]> {
   try {
     const response = await sqliteCall({ method: 'listBackups' as never, timeoutMs: 30_000 })
     const rows = (response as unknown as { backups?: Array<Record<string, unknown>> }).backups ?? []
@@ -370,6 +459,7 @@ export async function listSqliteBackupFiles(): Promise<SqliteBackupFileEntry[]> 
         hasManifest: row.manifest === true,
       }))
       .filter((entry) => entry.name.length > 0 && entry.size > 0 && entry.name.endsWith('.db') && !entry.name.endsWith('.partial'))
+      .filter((entry) => opts.includeInternal === true || !entry.name.startsWith(SQLITE_SAFETY_PREFIX))
       .sort((a, b) => b.mtime - a.mtime)
   } catch {
     return []

@@ -16,6 +16,7 @@ import {
   getDb,
   getSettingsWriteMode,
   getStartupTiming,
+  isUserVisibleSqliteBackup,
 } from '../../data'
 import {
   listAutoBackups as dataListAutoBackups,
@@ -226,6 +227,9 @@ export async function listValidatedAutoBackupsForUi(): Promise<AutoBackupEntry[]
     const sqliteFiles = await listSqliteBackupFiles()
     for (const file of sqliteFiles) {
       if (file.size <= 0) continue
+      // 0.16 中危（审计B）：sqlite-safety-* 是恢复/导入/清空前的内部快照，
+      // 不是用户备份；绝不能出现在恢复候选里（会被当备份恢复，还挤占自动备份配额）。
+      if (!isUserVisibleSqliteBackup(file.name)) continue
       const manifest = await getSqliteBackupManifest(file.name)
       if (!manifest || manifest.integrityOk !== true || manifest.bytes <= 0) continue
       // 空库快照不是有效进度备份，不能出现在恢复候选里（会遮蔽/挤掉有效备份）
@@ -264,7 +268,17 @@ export function restoreAutoBackupForUi(name: string, opts: { now?: number } = {}
         { path: file.path, ...(manifest ? { manifest } : {}) },
         { preBackup: () => createPreBackup(), allowEmptyCurrent: true },
       )
-      return restored.ok ? { ok: true, name } : { ok: false, name, error: restored.error ?? 'SQLite 恢复失败' }
+      // 0.16 P0（审计B）：restoreDb 已换库（restoredDb=true）时数据就是备份数据，
+      // 不能因为 cache 重建失败把整次恢复报成失败——否则用户重试/重启都救不回只读。
+      if (restored.ok) return { ok: true, name }
+      if (restored.restoredDb === true) {
+        return {
+          ok: true,
+          name,
+          warning: `${restored.error ?? '恢复后 cache 修复失败'}；数据已回到备份，请重启 App 完成 cache 重建`,
+        }
+      }
+      return { ok: false, name, error: restored.error ?? 'SQLite 恢复失败' }
     })()
   }
   return dataRestoreAutoBackup(createAutoBackupBridge(), name, opts)

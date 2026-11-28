@@ -91,6 +91,8 @@ export async function ensureLegacyIdbMigratedToSqlite(opts: {
       if (!idbHasFacts) {
         // 0.16：原生 fresh 安装 SQLite 为空但内容源已 sqlite；学习事实源也必须是 sqlite，
         // 否则首次评分会写 IDB，违背单一事实源。
+        // 0.19 H-1：fresh-sqlite 只证明「facts 全空 + 写源可切」，不证明内容 cache 与 content_kv 对齐；
+        // 内容新鲜度由 `content` 字段单独承载（writeIdbCacheMeta 会自动继承，不会被这里清掉）。
         await writeIdbCacheMeta({ generation: await getDataEpoch(), sqliteUserVersion: SQLITE_SCHEMA_VERSION, dirty: false, rebuiltAt: Date.now(), reason: 'fresh-sqlite' }).catch(() => undefined)
         await persistLearningWriteSource('sqlite').catch(() => undefined)
         const { persistSettingsWriteMode } = await import('./settings.repo')

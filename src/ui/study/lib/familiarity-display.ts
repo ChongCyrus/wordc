@@ -29,3 +29,15 @@ export function familiarityPercentLabel(value: number | null): string {
   const f = Math.min(1, Math.max(0, value))
   return `${Math.round(f * 100)}%`
 }
+
+/**
+ * 点击/遇到次数文案：encounters<=0（从未遇到）→ 空串，不显示 0/0、2/0；
+ * encounters>0 时显示**原始** clicks（SPEC：clicks 可 > encounters，原始值保留），
+ * 例如同一实例内点两次 → `2/1`，不做 min(clicks, encounters) 截断。
+ */
+export function clickRatioLabel(clicks: number | null | undefined, encounters: number | null | undefined): string {
+  const total = Math.max(0, encounters ?? 0)
+  if (!Number.isFinite(total) || total <= 0) return ''
+  const hit = Math.max(0, Math.floor(clicks ?? 0))
+  return `${hit}/${total} `
+}

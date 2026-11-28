@@ -154,6 +154,22 @@
 - 长 API 推送失败不要整段重来：先查远端 ref 是否已更新；push-incremental 可重入。
 - 不要在公开仓库/代理处泄露 token；token 只从 `.secrets/github-token` 读入环境变量。
 
+### 7.1.1 公开仓范围：以 sanitize 脚本默认设计为准（强制）
+
+- 修改公开仓「包含/排除哪些目录」前，**先读 `tools/sanitize-public.mjs` 的既有白名单与 `REPLACEMENTS`**，不要凭印象增删。
+- 该脚本默认已包含 `tools/apk/`（WebView 壳源码），并通过替换规则做品牌中立化：
+  `WordC → WordC`、`com.wordc.app → com.wordc.app`、`商业词表 → 商业词表` 等。
+- 因此「公开仓含 APK 壳源码」是**既定设计**，不是泄密；真正要排除的是签名密钥、`toolchain/`、构建产物、seed 内容库、商业词表。
+- 手工剔除脚本默认包含的内容属于**偏离设计**，必须先确认理由并记录，否则视为回归。
+- 内容授权边界（不可变）：商业词表词表版权归MaiMemo/出版方，**禁止分发**；大纲词表 CC BY-NC-SA 4.0 可分发。
+
+### 7.1.2 发布 Release 前必须按 id 校验目标（强制）
+
+- 更新某个 Release 说明前，**先按 `tag` 精确查询并打印 `id`/`tag_name`**，禁止复用上一次请求里的 id。
+- 例：`GET /repos/{owner}/{repo}/releases/tags/{tag}` → 取 `id` → 再 `PATCH /releases/{id}`。
+- 一次误改他人 Release 属于对外可见事故：必须立即用原文恢复，并核对三个字段（首行说明、assets、tag）。
+- 更新后回读校验：说明首行、资产名与体积、`tag_name` 均符合预期才算完成。
+
 ## 7.2 云端弹性执行方案（待配置，用户后续安排）
 
 用户决策（2026-11-26）：>3 秒的任务尽量上云，Agent 只做调度；优先按量/弹性，不先买固定 ECS。

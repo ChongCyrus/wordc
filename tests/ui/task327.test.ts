@@ -7,6 +7,11 @@ import { fileURLToPath } from 'node:url'
 const src = (file: string) =>
   readFileSync(fileURLToPath(new URL(`../../src/${file}`, import.meta.url)), 'utf8')
 const hook = src('ui/study/hooks/useStudySession.ts')
+/**
+ * task-331 起这两处 loadWordAt 多传了 keepPartEncountersRecorded，调用被格式化成多行；
+ * 断言只关心「同参数 + startAt: 'annotation'」，因此先归一化空白，避免格式化导致假失败。
+ */
+const flatten = (text: string) => text.replace(/\s+/g, ' ')
 const study = src('ui/study/StudyPage.tsx')
 const css = src('ui/study/styles/study.css')
 
@@ -17,7 +22,9 @@ describe('task-327 P0 加权模式原子切换', () => {
     expect(hook).toContain("'memory.rootAffixOnly': rootOnly")
     expect(hook).toContain("已切换为只记词根缀")
     expect(hook).toContain('已恢复含义加权')
-    expect(hook).toContain('loadWordAt(currentPlan.index, currentPlan, nextSettings, { startAt: \'annotation\' })')
+    expect(flatten(hook)).toContain(
+      "loadWordAt(currentPlan.index, currentPlan, nextSettings, { startAt: 'annotation'",
+    )
     expect(study).toContain('changeWeightedMemoryMode')
     expect(study).toContain('disabled={weightedModeBusy}')
     expect(study).not.toContain("void study.actions.updateStudySettings({ 'memory.rootAffixOnly'")

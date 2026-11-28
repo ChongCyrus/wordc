@@ -81,6 +81,8 @@ import {
   memoryShowMeaning,
   memorySummaryEntries,
   memoryViewPhase,
+  shouldRecordCoreSenseEncounters,
+  weightedSettingsFromSettings,
 } from '../../core'
 import {
   hasBoardShowMeaningPhrasesSetting,
@@ -97,6 +99,10 @@ import {
   readSwipeSensitivity,
 } from './lib/derivation-width'
 import { registerNativeBack } from './lib/native-back'
+import {
+  partEncounterInstanceKey,
+  shouldRecordPartEncountersNow,
+} from './lib/part-encounters'
 
 /**
  * 学习页（/study，沉浸式全屏，无底部 Tab）。
@@ -618,29 +624,70 @@ export default function StudyPage() {
 
 
   /* ---------- 完成 / 空状态 ---------- */
+  /**
+   * 词根/缀 encounters：**每个学习实例只记一次**。
+   *
+   * 去重不能只看 `session.startedAt`：加权记忆（`openWeightedNow`）会重建 session，
+   * 若重建换了 startedAt，返回注释面就会被当成新实例再 +1（用户报的 bug）。
+   * 现在两层保证：
+   *   1) 语义层：`session.partEncountersRecorded` 是权威判据，同一实例重建时由 hook 继承；
+   *   2) 计数层：ref 挡 StrictMode/同一 tick 的重复 effect（key 用实例内稳定的 startedAt）。
+   * 新一次学习（下一词 / 回炉）会新建 session（flag=false、新 startedAt）→ 正常记一次。
+   */
   useEffect(() => {
     if (!study.word) return
     const wordId = study.word.id
-    // 同一词每次重新进入学习（回炉/再次遇到）都应算一次 encounter；
-    // 用 session.startedAt 作为本次学习实例 key，避免按 wordId 永久去重。
-    const encounterKey = session ? `${wordId}:${session.startedAt}` : wordId
-    if (stage === 'annotation' && !partEncounteredRef.current.has(encounterKey)) {
-      partEncounteredRef.current.add(encounterKey)
+    const instanceKey = partEncounterInstanceKey(wordId, session?.startedAt ?? null)
+    const shouldRecord = shouldRecordPartEncountersNow({
+      stage,
+      partEncountersRecorded: session?.partEncountersRecorded === true,
+      instanceKeyRecorded: partEncounteredRef.current.has(instanceKey),
+    })
+    if (shouldRecord) {
       const parts = rootEtymology && Array.isArray((rootEtymology as { parts?: unknown }).parts)
         ? (rootEtymology as { parts: Array<{ type: string; text: string }> }).parts
         : []
       if (parts.length > 0) {
+        partEncounteredRef.current.add(instanceKey)
+        // 先落「本实例已记」语义，再写库：即便随后 session 重建也不会重复 +1
+        actionsRef.current.markPartEncountersRecorded(wordId)
         void recordPartEncounters(wordId, parts as never).then(setPartStats).catch(() => undefined)
         return
       }
     }
     void getPartStats(wordId).then(setPartStats).catch(() => undefined)
-  }, [stage, study.word, rootEtymology, session?.startedAt])
+    // 只依赖原始值：session/actions 每次渲染都是新对象（session 还会因标记自身变化），
+    // 放进依赖会自激循环；partEncountersRecorded 由语义判定 + ref 兜住。
+  }, [stage, study.word, rootEtymology, session?.startedAt, session?.partEncountersRecorded])
+
+  /**
+   * task-340：本义 encounters —— 只要用户**看到了本义**就记一次，不看进入路径。
+   *
+   * 原来只有 `boardTap`（白板整屏点击）会记；`startAt:'annotation'`（回退浏览 / 加权模式
+   * 切换）、详情页、回炉、恢复快照都会直接 `tapBoard` 跳过 boardTap，导致本义 encounters
+   * 恒为 0 而 clicks 照常 +1 → 显示 `2/0`（clicks>encounters 的脏数据）。
+   *
+   * 去重语义与 part 那套一致：`session.coreSenseEncountersRecorded` 是权威判据，
+   * 同一实例重建（加权记忆往返、详情页重进）由 hook 继承；下一词/回炉是新实例，正常记一次。
+   * 注意：这里只记 encounters；“看到本义”以 `study.coreSenses` 非空为准。
+   */
+  useEffect(() => {
+    if (!study.word || stage !== 'annotation') return
+    if (session && !shouldRecordCoreSenseEncounters(session)) return
+    // 本义列表还没加载出来（冷启动/pack 未就绪）时先不试；hook 内部也会回源读，
+    // 但这里避免每次渲染都打一发无效调用。coreSenses 到位后本 effect 会重新执行。
+    if (study.coreSenses.length === 0) return
+    void actionsRef.current.recordCoreSenseEncounters(study.word.id).catch(() => undefined)
+    // 只依赖原始值（session 每渲染都是新对象，放进依赖会自激循环）
+  }, [stage, study.word, study.coreSenses.length, session?.coreSenseEncountersRecorded])
 
   useEffect(() => {
     if (!study.word || !session?.weightedTotals) return
     const base = Math.max(1, Math.min(10, Number(appSettings?.['memory.totalRepeats'] ?? 3) || 3))
-    void getPartTotals(study.word.id, base).then(setRemotePartTotals).catch(() => setRemotePartTotals({}))
+    // task-332：把设置的 min/max/k 真正传进加权计算，否则「只记词根缀」固定 1–10
+    void getPartTotals(study.word.id, base, weightedSettingsFromSettings(appSettings))
+      .then(setRemotePartTotals)
+      .catch(() => setRemotePartTotals({}))
   }, [study.word, session?.weightedTotals, appSettings])
 
   if (tempMode && study.tempSummary) {
@@ -808,6 +855,11 @@ export default function StudyPage() {
     partUnfamiliarity[key] = Math.max(0, Math.min(1, stat.clicks / Math.max(1, stat.encounters)))
   }
   const repeatBase = Math.max(1, Math.min(10, Number(appSettings?.['memory.totalRepeats'] ?? 3) || 3))
+  // task-332：加权记忆上下界（max 可到 20）；未设置时 normalize 给默认 {1,10}
+  // 注意：这里位于 early return 之后，**不能用 useMemo/useCallback 等 Hook**，
+  // 否则 Hook 调用数量会随 loading/tempSummary 分支变化（React 会报错，学习页白屏）。
+  const normalizedWeighted = weightedSettingsFromSettings(appSettings)
+  const weightedBounds = { min: normalizedWeighted.minRepeats, max: normalizedWeighted.maxRepeats }
   const partTotals: Record<string, number> = {}
   for (const [key, total] of Object.entries(remotePartTotals)) partTotals[key] = total
   const markPartUnfamiliar = (key: string) => {
@@ -1229,6 +1281,7 @@ export default function StudyPage() {
               partTotals={partTotals}
               baseTotal={repeatBase}
               partUnfamiliarity={partUnfamiliarity}
+              weightedBounds={weightedBounds}
               cardStyle={appSettings?.['study.rootAffixCardStyle'] ?? 'compact'}
               onExit={() => actions.exitMemory()}
             />

@@ -51,7 +51,9 @@ describe('task-220 退出再进只记本义内容恢复', () => {
     expect(hook).toContain('listCoreSensePhraseViews(wordId)')
     expect(hook).toContain('session?.stage,')
     expect(hook).toContain('effectiveSemanticsRef')
-    expect(hook).toContain('cachedCoreSenses')
+    // task-340：本义 encounters 收敛到统一入口 recordCoreSenseEncountersForInstance
+    // （原内联的 cachedCoreSenses 已移入该函数），断言改为「存在该入口 + 被 boardTap 使用」
+    expect(hook).toContain('recordCoreSenseEncountersForInstance')
     expect(hook).toContain('const coreEncountersPromise')
     expect(hook).not.toContain('coreSenseContent = useMemo')
   })
