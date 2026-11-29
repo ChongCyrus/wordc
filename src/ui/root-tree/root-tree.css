@@ -1,0 +1,322 @@
+/**
+ * 0.20.0/task-348：词根缀树页面样式（`.rt-*` 前缀，跟随全局 design token / 暗色主题）。
+ *
+ * 约束（任务书 §0）：390/360 宽不横向溢出；长含义换行；触控目标 ≥44px。
+ */
+.rt-page {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-bottom: 24px;
+}
+
+/* ===== 范围说明 + AI 占位 ===== */
+.rt-scope {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--mm-radius-lg);
+  background: var(--mm-surface);
+  box-shadow: var(--mm-shadow-card);
+}
+
+.rt-scope-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rt-scope-label {
+  font-size: var(--mm-text-body);
+  line-height: var(--mm-leading-body);
+  color: var(--mm-text);
+  font-weight: var(--mm-weight-medium);
+  overflow-wrap: anywhere;
+}
+
+.rt-scope-sub {
+  font-size: var(--mm-text-caption);
+  line-height: var(--mm-leading-caption);
+  color: var(--mm-text-2);
+  overflow-wrap: anywhere;
+}
+
+.rt-ai-btn {
+  flex: 0 0 auto;
+  align-self: center;
+}
+
+/* ===== 搜索 ===== */
+.rt-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--mm-touch);
+  padding: 0 12px;
+  border-radius: var(--mm-radius-pill);
+  background: var(--mm-surface-2);
+  color: var(--mm-text-3);
+}
+
+.rt-search input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--mm-text);
+  font-size: var(--mm-text-body-sm);
+  outline: none;
+}
+
+.rt-search input::placeholder {
+  color: var(--mm-text-3);
+}
+
+.rt-search-clear {
+  flex: 0 0 auto;
+  border: 0;
+  background: transparent;
+  color: var(--mm-text-3);
+  font-size: var(--mm-text-caption);
+  padding: 6px;
+  cursor: pointer;
+}
+
+/* ===== 分组 ===== */
+.rt-group {
+  border-radius: var(--mm-radius-lg);
+  background: var(--mm-surface);
+  box-shadow: var(--mm-shadow-card);
+  overflow: hidden;
+}
+
+.rt-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: var(--mm-touch);
+  padding: 10px 14px;
+  border: 0;
+  background: transparent;
+  color: var(--mm-text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.rt-group-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--mm-text-title);
+  line-height: var(--mm-leading-title);
+  font-weight: var(--mm-weight-semibold);
+}
+
+.rt-group-count {
+  flex: 0 0 auto;
+  font-size: var(--mm-text-caption);
+  color: var(--mm-text-3);
+}
+
+.rt-caret {
+  flex: 0 0 auto;
+  width: 16px;
+  color: var(--mm-text-3);
+  transition: transform var(--mm-dur-fast) var(--mm-ease-standard);
+}
+
+.rt-caret.is-open {
+  transform: rotate(90deg);
+}
+
+.rt-group-body {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--mm-divider);
+}
+
+/* ===== 节点 ===== */
+.rt-node {
+  border-bottom: 1px solid var(--mm-divider);
+}
+
+.rt-node:last-child {
+  border-bottom: 0;
+}
+
+.rt-node-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  min-height: var(--mm-touch);
+  padding: 10px 14px;
+  border: 0;
+  background: transparent;
+  color: var(--mm-text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.rt-node-affix {
+  flex: 0 0 auto;
+  max-width: 42%;
+  font-size: var(--mm-text-body);
+  line-height: var(--mm-leading-body);
+  font-weight: var(--mm-weight-semibold);
+  color: var(--mm-primary-text);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.rt-node-meanings {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--mm-text-body-sm);
+  line-height: var(--mm-leading-body-sm);
+  color: var(--mm-text-2);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.rt-node-count {
+  flex: 0 0 auto;
+  font-size: var(--mm-text-label);
+  line-height: var(--mm-leading-label);
+  color: var(--mm-text-3);
+  white-space: nowrap;
+  padding-top: 2px;
+}
+
+.rt-node-body {
+  padding: 0 14px 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rt-meanings-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rt-meaning {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  max-width: 100%;
+  padding: 3px 8px;
+  border-radius: var(--mm-radius-pill);
+  background: var(--mm-surface-2);
+  color: var(--mm-text);
+  font-size: var(--mm-text-caption);
+  line-height: var(--mm-leading-caption);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.rt-meaning-count {
+  color: var(--mm-text-3);
+  font-size: var(--mm-text-label);
+}
+
+.rt-meaning--override {
+  background: var(--mm-primary-soft);
+  border: 1px solid var(--mm-primary-soft-border);
+  color: var(--mm-primary-text);
+}
+
+.rt-node-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.rt-toggle {
+  border: 0;
+  padding: 6px 10px;
+  min-height: 32px;
+  border-radius: var(--mm-radius-pill);
+  background: var(--mm-surface-3);
+  color: var(--mm-text-2);
+  font-size: var(--mm-text-label);
+  line-height: var(--mm-leading-label);
+  cursor: pointer;
+}
+
+.rt-words {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.rt-word {
+  padding: 2px 8px;
+  border-radius: var(--mm-radius-sm);
+  background: var(--mm-surface-2);
+  color: var(--mm-text-2);
+  font-size: var(--mm-text-caption);
+  line-height: var(--mm-leading-caption);
+  overflow-wrap: anywhere;
+}
+
+.rt-caption {
+  font-size: var(--mm-text-caption);
+  line-height: var(--mm-leading-caption);
+  color: var(--mm-text-3);
+  overflow-wrap: anywhere;
+}
+
+.rt-note {
+  font-size: var(--mm-text-caption);
+  line-height: var(--mm-leading-caption);
+  color: var(--mm-text-2);
+  padding: 0 4px;
+  overflow-wrap: anywhere;
+}
+
+/* 入口按钮区（首页/词库详情） */
+.rt-entries {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.rt-entries .mm-btn {
+  justify-content: flex-start;
+}
+
+.rt-entry-hint {
+  font-size: var(--mm-text-caption);
+  line-height: var(--mm-leading-caption);
+  color: var(--mm-text-3);
+  overflow-wrap: anywhere;
+}
+
+/* ---------- 0.20.0：词根缀树 AI 操作条（简化/生成/补词源/恢复原始） ---------- */
+.rt-ai-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 2px 0 10px;
+}
+.rt-ai-intro p { margin: 0 0 8px; font-size: 13px; line-height: 1.6; color: var(--mm-text-2); }
+.rt-ai-warn {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--mm-surface-3);
+  color: var(--mm-text) !important;
+  font-size: 12px !important;
+}
+.rt-ai-progress { margin: 0; font-size: 12px; color: var(--mm-text-2); }
+.rt-ai-result p { margin: 0 0 8px; font-size: 13px; line-height: 1.6; }
+.rt-ai-error { color: var(--mm-danger, #e5484d); }

@@ -14,6 +14,7 @@ import { ReviewChoiceDialog } from '../components/ReviewChoiceDialog'
 import { AiGeneratePanel } from '../ai/AiGeneratePanel'
 import { BatchDerivationPanel } from '../me/BatchDerivationPanel'
 import { EmptyState } from '../components/EmptyState'
+import { useDecksViewState } from './useDecksViewState'
 
 const PAGE_SIZE = 50
 type Filter = 'all' | 'learned' | 'new'
@@ -23,12 +24,41 @@ export default function UnitDetailPage() {
   const chapterName = decodeURIComponent(chapter)
   const navigate = useNavigate()
   const toast = useToast()
-  const [filter, setFilter] = useState<Filter>('all')
-  const [query, setQuery] = useState('')
-  const [sort, setSort] = useState<WordListSort>('order')
-  const [direction, setDirection] = useState<'asc' | 'desc'>('asc')
-  const [dimension, setDimension] = useState<'meaning' | 'coreSense'>('meaning')
-  const [page, setPage] = useState(1)
+  /**
+   * task-347：单元单词列表的视图状态持久化（搜索/筛选/排序/维度/页码/滚动位置）。
+   * 从单词详情/学习页返回时回到原来的位置。
+   */
+  const { view, patchView, restoreScroll } = useDecksViewState(
+    `unit:${deckId}:${chapter}`,
+    { q: '', filter: 'all', sort: 'order', direction: 'asc', dimension: 'meaning', page: 1, scrollTop: 0 },
+    {
+      ready: false,
+      sanitize: (saved) => ({
+        ...saved,
+        filter: saved.filter === 'learned' || saved.filter === 'new' ? saved.filter : 'all',
+        sort:
+          saved.sort === 'alpha' || saved.sort === 'due' || saved.sort === 'familiarity'
+            ? saved.sort
+            : 'order',
+        direction: saved.direction === 'desc' ? 'desc' : 'asc',
+        dimension: saved.dimension === 'coreSense' ? 'coreSense' : 'meaning',
+        page: saved.page != null && saved.page >= 1 ? Math.floor(saved.page) : 1,
+      }),
+    },
+  )
+  const filter = (view.filter ?? 'all') as Filter
+  const query = view.q ?? ''
+  const sort = (view.sort ?? 'order') as WordListSort
+  const direction = (view.direction ?? 'asc') as 'asc' | 'desc'
+  const dimension = (view.dimension ?? 'meaning') as 'meaning' | 'coreSense'
+  const page = view.page ?? 1
+  const setFilter = (next: Filter) => patchView({ filter: next })
+  const setQuery = (next: string) => patchView({ q: next })
+  const setSort = (next: WordListSort) => patchView({ sort: next })
+  const setDirection = (next: 'asc' | 'desc') => patchView({ direction: next })
+  const setDimension = (next: 'meaning' | 'coreSense') => patchView({ dimension: next })
+  const setPage = (next: number | ((current: number) => number)) =>
+    patchView({ page: typeof next === 'function' ? next(page) : next })
   const [rows, setRows] = useState<WordWithFamiliarity[]>([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(true)
@@ -55,6 +85,12 @@ export default function UnitDetailPage() {
       alive = false
     }
   }, [deckId, chapterName, filter, query, sort, direction, dimension, page])
+
+  // 列表数据就绪后恢复上次的滚动位置（hook 内部只真正恢复一次）
+  useEffect(() => {
+    if (loading) return
+    restoreScroll()
+  }, [loading, restoreScroll])
 
   const toggle = (id: string) =>
     setSelected((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]))

@@ -249,3 +249,38 @@ export type {
   GenerateCoreSenseOverviewOptions,
   CoreSenseOverviewPromptSource,
 } from './core-sense-overview'
+
+/* ---------- 0.20.0：词根缀树 AI 含义整理（简化/去重/统一措辞） ---------- */
+export {
+  ROOT_AFFIX_TREE_PROMPT_VERSION,
+  ROOT_AFFIX_MAX_MEANINGS,
+  ROOT_AFFIX_MAX_MEANING_CHARS,
+  buildRootAffixTreeSystemPrompt,
+  buildRootAffixTreeUserPrompt,
+  validateRootAffixMeaningsDraft,
+  generateRootAffixMeanings,
+  simplifyRootAffixTreeBatch,
+} from './root-affix-tree'
+export type {
+  RootAffixMeaningSimplifyInput,
+  GenerateRootAffixMeaningsOptions,
+  RootAffixMeaningsGenerateResult,
+  RootAffixMeaningsBatchItemResult,
+  SimplifyRootAffixTreeBatchOptions,
+  SimplifyRootAffixTreeBatchResult,
+} from './root-affix-tree'
+
+/* ---------- 0.20.0：词根缀树 AI 整理编排（树 → AI → 写 override） ---------- */
+export { simplifyRootAffixTree } from './root-affix-tree-runner'
+export type {
+  SimplifyRootAffixTreeOptions,
+  SimplifyRootAffixTreeResult,
+} from './root-affix-tree-runner'
+
+/* ---------- 0.20.0：词根缀树「AI 生成词源」编排（缺词源的词批量生成） ---------- */
+export { generateRootAffixTreeEtymology } from './root-affix-tree-generate-runner'
+export type {
+  RootAffixTreeGenerateWordInput,
+  GenerateRootAffixTreeEtymologyOptions,
+  GenerateRootAffixTreeEtymologyResult,
+} from './root-affix-tree-generate-runner'

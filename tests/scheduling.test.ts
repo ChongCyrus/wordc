@@ -13,6 +13,7 @@ import {
   familiarity,
   isDue,
   localDateKey,
+  startOfLocalDay,
   openMemory,
   pickQueue,
   retrievability,
@@ -81,9 +82,8 @@ describe('调度引擎（AC1 · 与同源 DHP 模型一致，可解释）', () =
     expect(forgot.state.stability).toBeLessThan(50)
     expect(forgot.state.difficulty).toBe(8)
     expect(forgot.state.nextIntervalDays).toBe(1) // h'=6.69 → 阈值法 1 天（公式结果，非强制）
-    expect(forgot.state.dueAt).toBe(
-      new Date(new Date(NOW).getFullYear(), new Date(NOW).getMonth(), new Date(NOW).getDate() + 1).getTime(),
-    )
+    // 0.20.0：到期 = 学习日（本地 04:00）起点 + interval
+    expect(forgot.state.dueAt).toBe(startOfLocalDay(addDays(NOW, 1)))
   })
 
   it('新词首次评分绝不出现 NaN/Infinity（三种 rating）', () => {
@@ -108,15 +108,16 @@ describe('调度引擎（AC1 · 与同源 DHP 模型一致，可解释）', () =
     expect(second.state.sameDayCount).toBe(2)
   })
 
-  it('到期判定按本地日期 00:00', () => {
+  it('到期判定按学习日（本地 04:00）起点', () => {
     const state = scheduleNext(
       createWordState({ wordId: 'deck:a', deckId: 'deck', now: NOW }),
       'familiar',
       NOW,
     ).state
     const dueDay = localDateKey(state.dueAt!)
-    const dueStart = addDays(new Date(NOW).setHours(0, 0, 0, 0), state.nextIntervalDays)
+    const dueStart = startOfLocalDay(addDays(NOW, state.nextIntervalDays))
     expect(dueDay).toBe(localDateKey(dueStart))
+    expect(state.dueAt).toBe(dueStart)
     expect(isDue(state, dueStart)).toBe(true)
     expect(isDue(state, dueStart - 1)).toBe(false)
   })

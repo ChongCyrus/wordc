@@ -8,8 +8,10 @@ import { Card } from '../components/SectionBand'
 import { Button } from '../components/Buttons'
 import { HomeTaskCard } from './HomeTaskCard'
 import { AddTodayWordsDialog } from './AddTodayWordsDialog'
+import { RootTreeEntries } from './RootTreeEntries'
 import type { HomeStateLike } from './home-state-view'
 import { ThemeToggleButton } from '../components/ThemeToggleButton'
+import { useToast } from '../../app/toast'
 import { useSettings } from '../../app/hooks/useSettings'
 import { useDailyStats, useStatsOverview } from '../../app/hooks/useStats'
 import { useStudyProgress } from '../../app/hooks/useStudyProgress'
@@ -53,6 +55,7 @@ function buildWeek(points: DailyStatPoint[]): WeekDay[] {
  */
 export default function HomePage() {
   const navigate = useNavigate()
+  const toast = useToast()
   const [addWordsOpen, setAddWordsOpen] = useState(false)
   const { settings, loading: settingsLoading } = useSettings()
   const { data: homeData, homeState: realHomeState } = useHomeStudy()
@@ -188,6 +191,13 @@ export default function HomePage() {
               </Button>
             </div>
           )}
+
+          <SectionBand title="词根缀树" />
+          <RootTreeEntries
+            todayWordIds={homeData?.plan?.wordIds ?? []}
+            navigate={(path) => navigate(path)}
+            onOpenFail={(message) => toast.error(message)}
+          />
 
           <div className="mm-caption" style={{ paddingTop: 10 }}>
             学习效率：平均记住一个单词{' '}

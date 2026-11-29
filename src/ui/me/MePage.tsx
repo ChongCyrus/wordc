@@ -89,6 +89,7 @@ import {
 } from '../../app/utils/files'
 import { APP_VERSION } from '../../app/version'
 import { BRAND } from '../../app/brand'
+import { DerivationTerm } from '../study/components/RootProcessDetails'
 import { PageShell } from '../components/PageShell'
 import { SearchFilterBar } from '../components/SearchFilterBar'
 import { SectionBand, Card } from '../components/SectionBand'
@@ -1606,7 +1607,7 @@ export default function MePage() {
                 记忆 <strong>“词根缀源 → 词根缀源的含义”</strong>，及整体拼接后的含义/意象。
               </li>
               <li style={{ margin: '0 0 6px' }}>
-                在“加权记忆”模块里，用 词根缀源 理解、联系、<strong>推导</strong> 出 <strong>各个含义/本义</strong>（一些难导出的可试图构造逻辑，实在不行则直接接纳式地记忆）。
+                在“加权记忆”模块里，用 词根缀源 理解、联系、<DerivationTerm /> 出 <strong>各个含义/本义</strong>（一些难导出的可试图构造逻辑，实在不行则直接接纳式地记忆）。
                 <details className="usage-guide-note">
                   <summary>具体而言</summary>
                   具体而言，可根据实际场景、词性、作用对象等推出、联系或理解 “词根缀源 → 各实际含义”，从而实现记忆。

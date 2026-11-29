@@ -12,7 +12,8 @@ const studyCss = readFileSync(
 describe('学习页布局/长文本 CSS 回归', () => {
   it('助记完整换行不夹断（B1）', () => {
     const block = studyCss.slice(studyCss.indexOf('.meaning-mnemonic'), studyCss.indexOf('.meaning-mnemonic') + 220)
-    expect(block).toContain('white-space: normal')
+    // 0.20.0：改为 pre-wrap —— 完整换行且保留用户在输入框里的换行/空行
+    expect(block).toContain('white-space: pre-wrap')
     expect(block).toContain('-webkit-line-clamp: unset')
     expect(studyCss).toContain('.mm-review-line')
   })

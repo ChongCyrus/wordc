@@ -28,6 +28,8 @@ import { ReviewChoiceDialog } from '../components/ReviewChoiceDialog'
 import { BulkSelectToolbar } from '../components/BulkSelectToolbar'
 import { BatchDerivationPanel } from '../me/BatchDerivationPanel'
 import { MultilineTextarea } from '../components/MultilineTextarea'
+import { RootTreeEntryButton } from '../root-tree/RootTreeEntryButton'
+import { useDecksViewState } from './useDecksViewState'
 
 type Filter = 'all' | 'new' | 'studied'
 const PAGE_SIZE = 100
@@ -95,10 +97,46 @@ export default function DeckDetailPage() {
   const { deck, loading: deckLoading } = useDeck(deckId)
   const { progress } = useDeckProgress(deckId)
 
-  const [filter, setFilter] = useState<Filter>('all')
-  const [searchInput, setSearchInput] = useState('')
-  const [search, setSearch] = useState('')
-  const [limit, setLimit] = useState(PAGE_SIZE)
+  /**
+   * task-347：视图状态持久化（只存 UI 视图，不存词数据）。
+   * 搜索词/已学筛选/排序/分页/滚动位置在「点进子页面再返回」后恢复。
+   */
+  const { view, patchView, restoreScroll } = useDecksViewState(
+    `deck:${deckId}`,
+    {
+      q: '',
+      filter: 'all',
+      sort: 'order',
+      direction: 'asc',
+      dimension: 'meaning',
+      limit: PAGE_SIZE,
+      scrollTop: 0,
+    },
+    {
+      // 列表数据异步到达：数据就绪（或明确空态）后由页面手动恢复滚动位置
+      ready: false,
+      sanitize: (saved) => ({
+        ...saved,
+        filter: saved.filter === 'new' || saved.filter === 'studied' ? saved.filter : 'all',
+        sort:
+          saved.sort === 'alpha' || saved.sort === 'due' || saved.sort === 'familiarity'
+            ? saved.sort
+            : 'order',
+        direction: saved.direction === 'desc' ? 'desc' : 'asc',
+        dimension: saved.dimension === 'coreSense' ? 'coreSense' : 'meaning',
+        limit: saved.limit != null && saved.limit >= PAGE_SIZE ? saved.limit : PAGE_SIZE,
+      }),
+    },
+  )
+  const filter = (view.filter ?? 'all') as Filter
+  const searchInput = view.q ?? ''
+  const limit = view.limit ?? PAGE_SIZE
+  const setFilter = (next: Filter) => patchView({ filter: next })
+  const setSearchInput = (next: string) => patchView({ q: next })
+  const setLimit = (next: number | ((current: number) => number)) =>
+    patchView({ limit: typeof next === 'function' ? next(limit) : next })
+  // 搜索防抖后的实际查询词（不持久化；首帧用恢复的搜索词，避免返回后闪一次全量列表）
+  const [search, setSearch] = useState(searchInput)
 
   const [detailWord, setDetailWord] = useState<Word | null>(null)
   const [formOpen, setFormOpen] = useState(false)
@@ -108,9 +146,12 @@ export default function DeckDetailPage() {
   const [deleteTarget, setDeleteTarget] = useState<Word | null>(null)
   const [selectMode, setSelectMode] = useState(false)
   const [selected, setSelected] = useState<string[]>([])
-  const [selectSort, setSelectSort] = useState<'order' | 'alpha' | 'due' | 'familiarity'>('order')
-  const [selectDirection, setSelectDirection] = useState<'asc' | 'desc'>('asc')
-  const [dimension, setDimension] = useState<'meaning' | 'coreSense'>('meaning')
+  const selectSort = (view.sort ?? 'order') as 'order' | 'alpha' | 'due' | 'familiarity'
+  const selectDirection = (view.direction ?? 'asc') as 'asc' | 'desc'
+  const dimension = (view.dimension ?? 'meaning') as 'meaning' | 'coreSense'
+  const setSelectSort = (next: 'order' | 'alpha' | 'due' | 'familiarity') => patchView({ sort: next })
+  const setSelectDirection = (next: 'asc' | 'desc') => patchView({ direction: next })
+  const setDimension = (next: 'meaning' | 'coreSense') => patchView({ dimension: next })
   const [familiarityMap, setFamiliarityMap] = useState<Record<string, number | null>>({})
   const [aiOpen, setAiOpen] = useState(false)
   const [derivationOpen, setDerivationOpen] = useState(false)
@@ -133,14 +174,26 @@ export default function DeckDetailPage() {
     [deckId, filter, search, selectSort, selectDirection, dimension, limit],
   )
 
-  // 搜索防抖 300ms
+  // 列表数据就绪（或明确空态）后恢复上次的滚动位置（只恢复一次）
   useEffect(() => {
+    if (page === undefined) return
+    restoreScroll()
+  }, [page, restoreScroll])
+
+  // 搜索防抖 300ms（恢复的搜索词在首次渲染时直接生效，不再等 300ms）
+  useEffect(() => {
+    if (searchInput === search) return
     const timer = window.setTimeout(() => setSearch(searchInput), 300)
     return () => window.clearTimeout(timer)
-  }, [searchInput])
+  }, [searchInput, search])
 
-  // 条件变化时重置分页
+  // 条件变化时重置分页（首次挂载跳过：否则会把恢复的 limit 冲掉，滚动位置也就回不去）
+  const conditionsInitializedRef = useRef(false)
   useEffect(() => {
+    if (!conditionsInitializedRef.current) {
+      conditionsInitializedRef.current = true
+      return
+    }
     setLimit(PAGE_SIZE)
   }, [filter, search, selectSort, selectDirection, dimension])
 
@@ -329,6 +382,14 @@ export default function DeckDetailPage() {
           <Link className="mm-btn mm-btn--sm" to={`/decks/${encodeURIComponent(deckId)}/filter`}>
             高级筛选
           </Link>
+          {/* task-348：当前筛选结果的词根缀树入口（与列表同一筛选口径） */}
+          <RootTreeEntryButton
+            deckId={deckId}
+            deckName={deck.name}
+            query={{ filter, search, sort: selectSort, direction: selectDirection, dimension }}
+            navigate={(path) => navigate(path)}
+            onError={(message) => toast.error(message)}
+          />
           <IconButton label="添加单词" onClick={openAdd}>
             <PlusIcon size={22} />
           </IconButton>

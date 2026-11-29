@@ -37,7 +37,7 @@ export function intervalFromRetention(
   return clamp(Math.round(raw), p.intervalMin, p.intervalMax)
 }
 
-/** 是否到期（dueAt 是到期日 00:00 本地时间；当天任何时刻均视为到期） */
+/** 是否到期（dueAt 是学习日起点：本地 04:00；当天任何时刻均视为到期） */
 export function isDue(state: WordState, now: number): boolean {
   return (
     state.phase !== 'new' &&

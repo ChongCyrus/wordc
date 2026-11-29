@@ -12,6 +12,7 @@ import UnitDetailPage from '../ui/decks/UnitDetailPage'
 import AdvancedFilterPage from '../ui/decks/AdvancedFilterPage'
 import GeneratePage from '../ui/decks/GeneratePage'
 import WordDetailPage from '../ui/decks/WordDetailPage'
+import RootAffixTreePage from '../ui/decks/RootAffixTreePage'
 import RankingPage from '../ui/stats/RankingPage'
 import StatsPage from '../ui/stats/StatsPage'
 import MePage from '../ui/me/MePage'
@@ -38,6 +39,7 @@ export const routeChildren: RouteObject[] = [
   { path: 'decks/:deckId/generate', element: <GeneratePage /> },
   { path: 'decks/:deckId/units/:chapter', element: <UnitDetailPage /> },
   { path: 'decks/:deckId/words/:wordId', element: <WordDetailPage /> },
+  { path: 'root-affix-tree', element: <RootAffixTreePage /> },
   { path: 'stats', element: <StatsPage /> },
   { path: 'stats/ranking', element: <RankingPage /> },
   { path: 'me', element: <MePage /> },

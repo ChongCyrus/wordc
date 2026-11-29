@@ -65,13 +65,17 @@ export {
 } from './ids'
 
 // —— 时间 ——
+// 0.20.0（task-346）：`localDateKey` / `startOfLocalDay` / `dayDiff` / `isSameLocalDay`
+// 都是「学习日」语义（本地 04:00 日切）；自然日（导出文件名/日志）用 `localCalendarDateKey`。
 export {
   localDateKey,
+  localCalendarDateKey,
   startOfLocalDay,
   addDays,
   dayDiff,
   daysBetween,
   isSameLocalDay,
+  DAY_START_HOUR,
   DAY_MS,
   HOUR_MS,
   MINUTE_MS,

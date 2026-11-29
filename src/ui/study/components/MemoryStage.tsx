@@ -1,4 +1,5 @@
 import { DerivationChain, type DerivationChainView } from './DerivationChain'
+import { RootProcessDetails } from './RootProcessDetails'
 import { UserMnemonicLine, UserNoteLine } from './UserContent'
 import { CollapsibleEtymologyLine } from './CollapsibleEtymologyLine'
 import type { UserMnemonicView, UserNoteView } from './types'
@@ -136,24 +137,7 @@ export function MemoryStage({
       <div
         className={`wc-memory-reminder${hasTopControls ? ' wc-memory-reminder--with-controls' : ''}`}
       >
-        <details className="wc-root-process">
-          <summary>词根词缀法记忆流程（点击展开/收起）</summary>
-          <ol className="wc-root-process-list">
-            <li>
-              记忆 <strong>“词根缀源 → 词根缀源的含义”</strong>，及整体拼接后的含义/意象。
-            </li>
-            <li>
-              在“加权记忆”模块里，用 词根缀源 理解、联系、<strong>推导</strong> 出 <strong>各个含义/本义</strong>（一些难导出的可试图构造逻辑，实在不行则直接接纳式地记忆）。
-              <details className="wc-root-process-note">
-                <summary>具体而言</summary>
-                具体而言，可根据实际场景、词性、作用对象等推出、联系或理解 “词根缀源 → 各实际含义”，从而实现记忆。
-              </details>
-            </li>
-            <li>
-              之后白板页复习也是根据 词根缀源 来推导、回忆含义/本义，通过 “加权记忆”模块来针对未能想到的映射或含义/本义针对性记忆、加强巩固。
-            </li>
-          </ol>
-        </details>
+        <RootProcessDetails />
       </div>
       ) : null}
       {showCardMeaning &&

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import type { RootAffixMappingsResult } from '../../../data'
 import { normalizePartKey } from './RootEtymologyCard'
+import { RootProcessDetails } from './RootProcessDetails'
 
 export type RootAffixItem = RootAffixMappingsResult['items'][number]
 
@@ -84,6 +85,13 @@ export function RootAffixStage({
       ),
     [mapping, partTotals, baseTotal, partUnfamiliarity, weightedBounds],
   )
+  // 整词「组合：…」文本（取自最后一卡 kind='word' 的 value；缺省前缀兜底）
+  const compositionText = useMemo(() => {
+    const wordCard = cards.find((item) => item.kind === 'word')
+    const raw = String(wordCard?.value ?? '').trim()
+    if (!raw) return ''
+    return raw.startsWith('组合') ? raw : `组合：${raw}`
+  }, [cards])
   const [index, setIndex] = useState(0)
   const [tapCount, setTapCount] = useState(0)
   const [cardCounts, setCardCounts] = useState<Record<number, number>>({})
@@ -113,6 +121,10 @@ export function RootAffixStage({
     <div className={`memory-stage root-affix-stage${cardStyle === 'standard' ? ' is-standard' : ''}`} style={{ fontSize: `${Math.round(16 * fontScale)}px` }}>
       <div className="root-affix-stage-progress">
         词根缀 {Math.min(index + 1, cards.length)} / {cards.length}
+      </div>
+      {/* 0.20.0 需求2：只记词根缀模式下也要有「词根词缀法记忆流程」，与普通 w-c 一致 */}
+      <div className="wc-memory-reminder">
+        <RootProcessDetails />
       </div>
       <div className="memory-tap-hint">轻触卡片，进入下一页</div>
       <div
@@ -153,6 +165,10 @@ export function RootAffixStage({
             </div>
           )}
         </div>
+        {/* 0.20.0 需求1（已与用户确认）：每张词根缀卡翻转出含义后，卡片下方显示整词「组合：…」 */}
+        {showMeaning && card?.kind === 'part' && compositionText ? (
+          <div className="root-affix-composition">{compositionText}</div>
+        ) : null}
         {showMeaning ? (
           <div className="wc-info">
             {card?.kind === 'part' ? (

@@ -1308,7 +1308,7 @@ html.study-reduce-motion .study-page *::after {
 .meaning-mnemonic {
   margin-top: 4px;
   display: block;
-  white-space: normal;
+  white-space: pre-wrap;
   overflow: visible;
   -webkit-line-clamp: unset;
   font-size: 12px;
@@ -1375,7 +1375,7 @@ html.study-reduce-motion .study-page *::after {
 .wc-info-example { font-size: 12px; line-height: 16px; }
 .wc-info-en { display: block; color: var(--mm-text-2); overflow-wrap: anywhere; }
 .wc-info-cn { display: block; color: var(--mm-text-3); overflow-wrap: anywhere; }
-.wc-info-mnemonic { font-size: 12px; line-height: 16px; color: var(--mm-text-2); overflow-wrap: anywhere; white-space: normal; }
+.wc-info-mnemonic { font-size: 12px; line-height: 16px; color: var(--mm-text-2); overflow-wrap: anywhere; white-space: pre-wrap; }
 
 /* F4 白板面各 c 词性 + 英文例句（不显示中文） */
 .board-meanings {
@@ -1410,7 +1410,7 @@ html.study-reduce-motion .study-page *::after {
 .user-content-section { margin-top: 8px; padding: 0 16px; }
 .user-content-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .user-content-line { display: flex; align-items: baseline; gap: 4px; margin-top: 4px; font-size: 12px; line-height: 18px; }
-.user-content-text { color: var(--mm-text-2); white-space: normal; overflow-wrap: anywhere; -webkit-line-clamp: unset; }
+.user-content-text { color: var(--mm-text-2); white-space: pre-wrap; overflow-wrap: anywhere; -webkit-line-clamp: unset; }
 .user-content-type { color: var(--mm-text-3); }
 .meaning-user-edit { margin-top: 4px; font-size: 11px; min-height: 28px; }
 
@@ -1911,7 +1911,7 @@ html.study-reduce-motion .study-page *::after {
 .sense-mnemonic-row--clickable { cursor: pointer; }
 .sense-mnemonic-row--clickable:active { background: var(--mm-primary-soft); }
 .sense-mnemonic-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 13px; font-weight: var(--mm-weight-semibold, 600); }
-.sense-mnemonic-text { font-size: 12px; line-height: 18px; color: var(--mm-text-2); white-space: normal; overflow-wrap: anywhere; }
+.sense-mnemonic-text { font-size: 12px; line-height: 18px; color: var(--mm-text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
 .sense-mnemonic-stale { display: flex; flex-direction: column; gap: 6px; }
 /* task-204：本义集合卡片化 + 本义助记块 */
 .core-senses {
@@ -1957,7 +1957,7 @@ html.study-reduce-motion .study-page *::after {
 .core-sense-mnemonic-block:active { background: var(--mm-primary-soft); }
 .core-sense-mnemonic-text {
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
-  overflow: hidden; white-space: normal; overflow-wrap: anywhere;
+  overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere;
   font-size: 13px; line-height: 19px; color: var(--mm-text-2);
 }
 .core-sense-mnemonic-block:not(.is-collapsed) .core-sense-mnemonic-text {
@@ -2435,3 +2435,75 @@ button.root-etymology-part {
 /* task-330：本义/含义分区带与既有块间距衔接（band 已有 margin-top:14px） */
 .section-band + .core-senses { margin-top: 0; }
 .section-band + .meanings { margin-top: 0; }
+
+/* ---------- 0.20.0：词根词缀法记忆流程「推导」小窗 + 只记词根缀「组合」 ---------- */
+.derivation-term {
+  display: inline;
+  padding: 0 1px;
+  margin: 0;
+  border: 0;
+  border-bottom: 1px dashed currentColor;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  cursor: pointer;
+  text-decoration: none;
+}
+.derivation-term:hover { color: var(--mm-primary-text); }
+.derivation-term:active { opacity: 0.8; }
+.derivation-term:focus-visible { outline: 2px solid var(--mm-primary); outline-offset: 2px; }
+
+.derivation-overset {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+  margin: 0 2px;
+  line-height: 1.05;
+}
+.derivation-overset-above { font-size: 9px; color: var(--mm-text-2); }
+.derivation-overset-arrow { font-size: 14px; line-height: 1; }
+
+.derivation-dialog-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+  background: rgba(0, 0, 0, 0.45);
+}
+.derivation-dialog {
+  width: min(520px, 100%);
+  max-height: 80vh;
+  overflow: auto;
+  padding: 16px;
+  border-radius: var(--mm-radius-lg, 12px);
+  background: var(--mm-surface);
+  color: var(--mm-text);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
+}
+.derivation-dialog-title { margin: 0 0 10px; font-size: 15px; line-height: 1.4; }
+.derivation-dialog-list {
+  margin: 0 0 14px;
+  padding-left: 18px;
+  list-style: disc outside;
+  font-size: 13px;
+  line-height: 1.75;
+}
+.derivation-dialog-list li + li { margin-top: 10px; }
+.derivation-dialog-actions { display: flex; justify-content: flex-end; }
+
+/* 只记词根缀：part 卡翻转后、卡片下方的整词「组合：…」 */
+.root-affix-composition {
+  margin: 10px 4px 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--mm-text-2);
+  text-align: center;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

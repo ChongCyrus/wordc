@@ -80,7 +80,8 @@ export default defineConfig({
   ],
   test: {
     environment: 'node',
-    include: ['tests/**/*.test.ts'],
+    // task-348：新增 .test.tsx（词根缀树 UI 测试用 createElement 渲染，node 环境即可）
+    include: ['tests/**/*.test.ts', 'tests/**/*.test.tsx'],
     reporters: 'default',
     // 手机端内存保护：禁用多线程池，单 fork 串行跑，避免并发 worker 触发系统 OOM(/SIGKILL)
     pool: 'forks',

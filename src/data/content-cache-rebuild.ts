@@ -9,6 +9,7 @@ import {
 import { getDb } from './db'
 import { ensureBuiltinDecks } from './builtin'
 import { reapplyAppliedPacks } from './packs.repo'
+import { CONTENT_META_PREFIXES } from './content-snapshot'
 import {
   getContentIdbCacheFreshness,
   markContentIdbCacheDirty,
@@ -20,8 +21,6 @@ import { getDataEpoch } from './data-epoch'
 import { SQLITE_SCHEMA_VERSION } from './sqlite-store'
 
 export interface ContentCacheRebuildResult { ok: boolean; rows: number; revision: number; error?: string }
-
-const CONTENT_META_PREFIXES = ['derivationMap:', 'userNote:', 'userMnemonic:', 'rootEtymology:']
 
 /**
  * 0.19 H-1（审计C）：原生 contentList 单页上限 1000。

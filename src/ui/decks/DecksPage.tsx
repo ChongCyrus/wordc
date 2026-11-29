@@ -34,6 +34,7 @@ import { ActionSheet } from '../components/Sheet'
 import { EmptyState } from '../components/EmptyState'
 import { MoreIcon, PlusIcon, UploadIcon } from '../components/icons'
 import type { MaimemoErrorCode, MaimemoImportResult } from '../../data'
+import { useDecksViewState } from './useDecksViewState'
 import {
   createMaimemoAbortHandle,
   describeMaimemoFailure,
@@ -70,6 +71,11 @@ export default function DecksPage() {
   }, [])
   const { settings, update } = useSettings()
   const { rows, loading } = useDecksWithProgress()
+  /**
+   * task-347：词库列表页只恢复滚动位置（本页没有搜索/筛选）。
+   * 从某个词库详情返回时回到原来的列表位置。
+   */
+  useDecksViewState('decks', { scrollTop: 0 }, { ready: !loading })
 
   const [actionRow, setActionRow] = useState<DeckRow | null>(null)
   const [createOpen, setCreateOpen] = useState(false)

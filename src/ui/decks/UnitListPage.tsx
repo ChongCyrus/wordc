@@ -5,12 +5,15 @@ import type { DeckChapterSummary, DeckProgressLocation } from '../../data'
 import { PageShell } from '../components/PageShell'
 import { SectionBand } from '../components/SectionBand'
 import { EmptyState } from '../components/EmptyState'
+import { useDecksViewState } from './useDecksViewState'
 
 export default function UnitListPage() {
   const { deckId = '' } = useParams()
   const [chapters, setChapters] = useState<DeckChapterSummary[]>([])
   const [location, setLocation] = useState<DeckProgressLocation | null>(null)
   const [loading, setLoading] = useState(true)
+  /** task-347：从单元单词页返回时恢复单元列表的滚动位置 */
+  useDecksViewState(`units:${deckId}`, { scrollTop: 0 }, { ready: !loading })
 
   useEffect(() => {
     let alive = true

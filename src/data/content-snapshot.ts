@@ -9,7 +9,17 @@ import type { ContentKind, ContentKvRow, ContentWriteInput } from './content-sto
 export const CONTENT_SNAPSHOT_FORMAT = 'momo-content-snapshot-manifest' as const
 export const CONTENT_INCREMENT_FORMAT = 'momo-content-increment' as const
 export const CONTENT_SNAPSHOT_VERSION = 1
-export const CONTENT_META_PREFIXES = ['derivationMap:', 'userNote:', 'userMnemonic:', 'rootEtymology:'] as const
+/**
+ * 内容 meta（content_kv kind=meta + IDB meta：同源、随内容备份/恢复/差集）。
+ * 0.20.0：新增 `rootAffixOverride:`——词根缀树「AI 简化/用户整理」后的含义集覆盖。
+ */
+export const CONTENT_META_PREFIXES = [
+  'derivationMap:',
+  'userNote:',
+  'userMnemonic:',
+  'rootEtymology:',
+  'rootAffixOverride:',
+] as const
 
 export interface ContentEntry {
   type: string

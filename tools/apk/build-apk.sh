@@ -42,6 +42,7 @@ KEYSTORE="${APK_KEYSTORE:-$SECRETS/apk-release.jks}"
 PASSFILE="$SECRETS/apk-keystore-pass"
 KEY_ALIAS="${APK_KEY_ALIAS:-momo}"
 APP_ID="${APK_APPLICATION_ID:-com.wordc.app}"
+# 0.20.0：日用包桌面显示名加「日用·」前缀，与 QA 包/公开版一眼区分（包名/签名不变，可直接覆盖升级）
 APP_LABEL="${APK_APP_LABEL:-WordC}"
 APK_NAME_PREFIX="${APK_NAME_PREFIX:-WordC}"
 DEST_DIR="${APK_DEST:-下载}"

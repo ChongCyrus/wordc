@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  DAY_START_HOUR,
   DEFAULT_PARAMS,
   createWordState,
   initialStability,
@@ -258,15 +259,15 @@ describe('core/schedule · 间隔/到期日边界', () => {
     expect(intervalFromRetention(1000, 0.9, { intervalMin: 200 })).toBe(200)
   })
 
-  it('dueAt = 本地日期 00:00（深夜学习不会次日不到期）', () => {
+  it('dueAt = 学习日起点（本地 04:00；深夜学习不会次日不到期）', () => {
     const lateNight = localMidnight(2026, 11, 10) + 23 * 3_600_000 + 30 * 60_000
     const state = makeReviewed({ stability: 10, difficulty: 5, lastReviewedAt: NOW - 86_400_000 })
     const res = scheduleNext(state, 'familiar', lateNight)
-    // 到期日 = 「学习日 + 新间隔」的本地 00:00（不是 now + n*86400000）
+    // 0.20.0（task-346）：到期日 = 「学习日 + 新间隔」的本地 04:00（不是 now + n*86400000）
     const expectedDue = startOfLocalDay(addDays(lateNight, res.state.nextIntervalDays))
     expect(res.state.dueAt).toBe(expectedDue)
     expect(localDateKey(expectedDue)).toBe(localDateKey(addDays(lateNight, res.state.nextIntervalDays)))
-    expect(new Date(expectedDue).getHours()).toBe(0)
+    expect(new Date(expectedDue).getHours()).toBe(DAY_START_HOUR)
     expect(isDue(res.state, expectedDue)).toBe(true)
     expect(isDue(res.state, expectedDue - 1)).toBe(false)
   })

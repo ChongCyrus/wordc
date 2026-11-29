@@ -589,6 +589,30 @@ export {
   targetKey,
   toCoreMnemonicType,
 } from './ai'
+// 0.20.0：词根缀树 AI 含义整理
+export {
+  ROOT_AFFIX_TREE_PROMPT_VERSION,
+  ROOT_AFFIX_MAX_MEANINGS,
+  ROOT_AFFIX_MAX_MEANING_CHARS,
+  buildRootAffixTreeSystemPrompt,
+  buildRootAffixTreeUserPrompt,
+  validateRootAffixMeaningsDraft,
+  generateRootAffixMeanings,
+  simplifyRootAffixTreeBatch,
+} from './ai'
+export { simplifyRootAffixTree } from './ai'
+export { generateRootAffixTreeEtymology } from './ai'
+export type {
+  RootAffixMeaningSimplifyInput,
+  GenerateRootAffixMeaningsOptions,
+  RootAffixMeaningsGenerateResult,
+  RootAffixMeaningsBatchItemResult,
+  SimplifyRootAffixTreeBatchOptions,
+  SimplifyRootAffixTreeBatchResult,
+} from './ai'
+export type { SimplifyRootAffixTreeOptions, SimplifyRootAffixTreeResult } from './ai'
+export type { RootAffixTreeGenerateWordInput, GenerateRootAffixTreeEtymologyOptions, GenerateRootAffixTreeEtymologyResult } from './ai'
+
 export type {
   AiConfig,
   AiError,
@@ -1120,6 +1144,37 @@ export type {
   BuildRootAffixMappingsOptions,
   RootAffixMappingsResult,
 } from './root-affix'
+export {
+  buildRootAffixTree,
+  normalizeAffixMeaning,
+  mergeAffixMeanings,
+  applyRootAffixTreeOverrides,
+  collectRootAffixAiRequests,
+} from './root-affix-tree'
+export type {
+  RootAffixTreeWordInput,
+  RootAffixTreeNodeType,
+  RootAffixTreeMeaning,
+  RootAffixTreeNode,
+  RootAffixTreeOverride,
+  RootAffixTreeGroup,
+  RootAffixTreeResult,
+  RootAffixTreeBuildOptions,
+  RootAffixTreeAiRequest,
+} from './root-affix-tree'
+export {
+  ROOT_AFFIX_OVERRIDE_PREFIX,
+  rootAffixOverrideKey,
+  normalizeRootAffixTreeOverride,
+  loadRootAffixTreeOverrides,
+  saveRootAffixTreeOverrides,
+  deleteRootAffixTreeOverrides,
+} from './root-affix-tree-overrides'
+export type {
+  RootAffixOverrideSource,
+  RootAffixTreeOverrideMap,
+  SaveRootAffixTreeOverridesResult,
+} from './root-affix-tree-overrides'
 export {
   queryAdvancedFilter,
   listSavedFilterSets,
