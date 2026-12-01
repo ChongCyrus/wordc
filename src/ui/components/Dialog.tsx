@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { useDraggableDialog } from './useDraggableDialog'
 
 export interface DialogProps {
   open: boolean
@@ -14,9 +15,14 @@ export interface DialogProps {
   overlayClassName?: string
   /** 稳定测试选择器（data-testid） */
   testId?: string
+  /**
+   * 0.21.0：是否支持拖动标题栏移动位置（默认 true）。
+   * 需要「整块内容一起手动拖动/手势」的浮层（如白板手势层）可传 false。
+   */
+  draggable?: boolean
 }
 
-/** 对话框（180ms scale 淡入；Esc/点遮罩关闭） */
+/** 对话框（180ms scale 淡入；Esc/点遮罩关闭；标题栏可拖动移动，双击复位） */
 export function Dialog({
   open,
   title,
@@ -26,7 +32,9 @@ export function Dialog({
   dismissable = true,
   overlayClassName,
   testId,
+  draggable = true,
 }: DialogProps) {
+  const drag = useDraggableDialog({ enabled: draggable && open, resetKey: open })
   useEffect(() => {
     if (!open || !dismissable) return
     const onKeyDown = (event: KeyboardEvent) => {
@@ -47,14 +55,30 @@ export function Dialog({
       }}
     >
       <div
-        className="mm-dialog"
+        className={`mm-dialog${drag.dragging ? ' is-dragging' : ''}${draggable ? ' is-draggable' : ''}${
+          drag.offset.x !== 0 || drag.offset.y !== 0 ? ' is-moved' : ''
+        }`}
         role="dialog"
         aria-modal="true"
         aria-label={title}
         data-testid={testId}
+        ref={drag.dialogRef}
+        style={
+          draggable && (drag.offset.x !== 0 || drag.offset.y !== 0)
+            ? { transform: `translate(${drag.offset.x}px, ${drag.offset.y}px)` }
+            : undefined
+        }
         onClick={(event) => event.stopPropagation()}
       >
-        <h2 className="mm-dialog-title">{title}</h2>
+        <h2
+          className="mm-dialog-title"
+          {...(draggable ? { 'data-testid': 'mm-dialog-title' } : {})}
+          onPointerDown={draggable ? drag.onPointerDown : undefined}
+          onDoubleClick={draggable ? drag.reset : undefined}
+          title={draggable ? '可按住拖动此标题移动窗口（双击复位）' : undefined}
+        >
+          {title}
+        </h2>
         {children ? <div className="mm-dialog-body">{children}</div> : null}
         {actions ? <div className="mm-dialog-actions">{actions}</div> : null}
       </div>

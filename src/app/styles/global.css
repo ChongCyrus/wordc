@@ -709,6 +709,42 @@ html[data-reduce-motion='true'] *::after {
     animation: mm-dialog-in 180ms var(--mm-ease-out) both;
   }
 
+  /* 0.21.0：弹窗标题栏可拖动移动窗口（双击复位） */
+  .mm-dialog.is-draggable .mm-dialog-title {
+    cursor: move;
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+    padding-right: 24px;
+    /* 标题栏更宽的可点区域（原 margin 区不算拖动区） */
+    margin: -4px -4px 10px -4px;
+    padding-top: 4px;
+    padding-bottom: 4px;
+    padding-left: 4px;
+  }
+  .mm-dialog.is-draggable .mm-dialog-title::after {
+    content: '';
+    position: absolute;
+    top: 9px;
+    right: 12px;
+    width: 22px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--mm-border);
+    opacity: 0.9;
+  }
+  .mm-dialog.is-draggable { position: relative; }
+  /* 关键：入场动画（animation-fill-mode: both）的 transform 会盖掉内联 translate，
+   * 所以一旦拖动过或正在拖动就必须关掉动画，否则窗口"拖不动"。 */
+  .mm-dialog.is-dragging,
+  .mm-dialog.is-moved {
+    animation: none;
+    transition: none;
+  }
+  .mm-dialog.is-dragging {
+    box-shadow: var(--mm-shadow-sheet), 0 0 0 1px var(--mm-primary);
+  }
+
   .mm-dialog-title {
     margin: 0 0 10px;
     font-size: var(--mm-text-title);

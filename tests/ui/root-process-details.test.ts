@@ -9,6 +9,8 @@ import {
   DerivationMethodsDialog,
   DerivationOverset,
   DerivationTerm,
+  ROOT_PROCESS_TIP_REMEMBER_BY_BASE_WORD,
+  ROOT_PROCESS_TIP_WHITEBOARD,
   RootProcessDetails,
 } from '../../src/ui/study/components/RootProcessDetails'
 import { RootAffixStage } from '../../src/ui/study/components/RootAffixStage'
@@ -51,6 +53,35 @@ describe('0.20.0 · 词根词缀法记忆流程共享块', () => {
     expect(html).toContain('data-testid="derivation-term"')
     expect(html).toContain('class="derivation-term"')
     expect(html).toContain('aria-haspopup="dialog"')
+  })
+
+  it('0.21.0：末尾追加两条建议（用户给定原文，一字不落）', () => {
+    const html = render(createElement(RootProcessDetails, { defaultOpen: true }))
+    expect(html).toContain('data-testid="wc-root-process-tips"')
+    expect(html).toContain(ROOT_PROCESS_TIP_WHITEBOARD)
+    expect(html).toContain(ROOT_PROCESS_TIP_REMEMBER_BY_BASE_WORD)
+    expect(ROOT_PROCESS_TIP_WHITEBOARD).toBe(
+      '当后续处于白板面回忆时，词根缀也要回忆（包括后缀对应的词性、表什么），没记住就标记不熟悉，并进行词根缀的加权记忆',
+    )
+    expect(ROOT_PROCESS_TIP_REMEMBER_BY_BASE_WORD).toBe(
+      '词根缀的记忆可以通过记忆较基础的代表词来实现',
+    )
+    // 建议列表在有序步骤之后
+    expect(html.indexOf('wc-root-process-tips')).toBeGreaterThan(html.indexOf('wc-root-process-list'))
+  })
+
+  it('0.21.0：主要方法 1 的修改后原文（五处措辞）', () => {
+    expect(DERIVATION_METHOD_LIKE).toContain('尝试根据“词根词缀”、“词性”及“后缀表什么”来拼接得到的某含义 d')
+    expect(DERIVATION_METHOD_LIKE).toContain('该尽可能普遍的限制性小的环境或场景 e 下')
+    expect(DERIVATION_METHOD_LIKE).toContain('尽量大概率（或将要/很快就）')
+    expect(DERIVATION_METHOD_LIKE).toContain('蕴含或等价指代所要记忆的这个 c')
+    expect(DERIVATION_METHOD_LIKE).toContain('在尽量限制性弱的特殊情形或者说条件下指代 c')
+    // 旧措辞必须消失
+    expect(DERIVATION_METHOD_LIKE).not.toContain('尝试寻找利用词根词缀拼接')
+    expect(DERIVATION_METHOD_LIKE).not.toContain('该环境或场景 e')
+    expect(DERIVATION_METHOD_LIKE).not.toContain('很大概率')
+    expect(DERIVATION_METHOD_LIKE).not.toContain('某些特殊情形')
+    expect(DERIVATION_METHOD_LIKE).not.toContain('指代的所')
   })
 
   it('「推导」小窗：两条主要方法一字不落 + overset 用 CSS（场景 e / →）', () => {

@@ -11,7 +11,14 @@ import type {
   RootAffixTreeNode,
   RootAffixTreeResult,
 } from '../../data'
-import { countTreeNodes, hasOverride, nodeMeaningTexts } from './root-tree-model'
+import {
+  countNodesWithUnfamiliarity,
+  countTreeNodes,
+  hasOverride,
+  nodeMeaningTexts,
+  unfamiliarityPercent,
+} from './root-tree-model'
+import type { RootTreeSort } from './root-tree-model'
 import './root-tree.css'
 
 export type RootTreeMeaningMode = 'override' | 'raw'
@@ -28,6 +35,10 @@ export interface RootTreeViewProps {
   initialCollapsedGroups?: readonly string[]
   /** 初始展开的节点 key 列表（`${type}:${text}`） */
   initialExpandedNodes?: readonly string[]
+  /** 0.21.0：节点排序方式（默认 / 按不熟悉排名） */
+  sort?: RootTreeSort
+  /** 切换排序（不传则不显示排序按钮） */
+  onToggleSort?: () => void
 }
 
 function Caret({ open }: { open: boolean }) {
@@ -101,10 +112,31 @@ function NodeRow({
         <Caret open={expanded} />
         <span className="rt-node-affix">{node.text}</span>
         <span className="rt-node-meanings">{headMeanings.join('；')}</span>
+        {node.unfamiliarity?.avg != null ? (
+          <span
+            className="rt-node-unfamiliar"
+            data-testid="rt-node-unfamiliar"
+            data-source={node.unfamiliarity.source ?? 'none'}
+            title={
+              node.unfamiliarity.source === 'part'
+                ? '按该词根缀被标记的不熟悉度（注释面点词根缀）'
+                : '按相关单词含义级不熟悉度'
+            }
+          >
+            不熟悉 {unfamiliarityPercent(node.unfamiliarity.avg)}
+          </span>
+        ) : null}
         <span className="rt-node-count">{node.wordCount} 词</span>
       </button>
       {expanded ? (
         <div className="rt-node-body">
+          <div className="rt-caption" data-testid="rt-node-unfamiliar-detail">
+            {node.unfamiliarity?.avg != null
+              ? `不熟悉度：平均 ${unfamiliarityPercent(node.unfamiliarity.avg)} · 最高 ${unfamiliarityPercent(node.unfamiliarity.max)}（${node.unfamiliarity.words} / ${node.wordCount} 词有学习数据${
+                  node.unfamiliarity.source === 'part' ? '，按词根缀标记' : '，按单词含义级'
+                }）`
+              : '不熟悉度：暂无学习数据'}
+          </div>
           <MeaningChips node={node} mode={mode} />
           {node.override ? (
             <div className="rt-caption">
@@ -188,6 +220,8 @@ export function RootTreeView({
   overrideAvailable = false,
   initialCollapsedGroups = [],
   initialExpandedNodes = [],
+  sort = 'default',
+  onToggleSort,
 }: RootTreeViewProps) {
   const [collapsedGroups, setCollapsedGroups] = useState<ReadonlySet<string>>(
     () => new Set(initialCollapsedGroups),
@@ -196,6 +230,7 @@ export function RootTreeView({
     () => new Set(initialExpandedNodes),
   )
   const nodeCount = useMemo(() => countTreeNodes(tree), [tree])
+  const unfamiliarNodeCount = useMemo(() => countNodesWithUnfamiliarity(tree), [tree])
 
   const toggleGroup = (type: string) => {
     setCollapsedGroups((prev) => {
@@ -222,18 +257,39 @@ export function RootTreeView({
             {query.trim()
               ? `搜索「${query.trim()}」命中 ${nodeCount} 个词根缀`
               : `${nodeCount} 个词根缀 · 共 ${tree.stats.words} 词（有词源 ${tree.stats.wordsWithEtymology} 词）`}
+            {sort === 'unfamiliarity'
+              ? ` · 已按不熟悉排名（${unfamiliarNodeCount} 个有学习数据）`
+              : ''}
           </span>
         </div>
-        {overrideAvailable && onToggleMeaningMode ? (
-          <button
-            type="button"
-            className="rt-toggle"
-            data-testid="rt-meaning-mode-toggle"
-            onClick={onToggleMeaningMode}
-          >
-            {meaningMode === 'override' ? '查看原始含义' : '查看整理后含义'}
-          </button>
-        ) : null}
+        <div className="rt-scope-actions">
+          {onToggleSort ? (
+            <button
+              type="button"
+              className={`rt-toggle${sort === 'unfamiliarity' ? ' is-active' : ''}`}
+              data-testid="rt-sort-toggle"
+              aria-pressed={sort === 'unfamiliarity'}
+              title={
+                sort === 'unfamiliarity'
+                  ? '当前按不熟悉排名（不熟悉的在前）'
+                  : '切换为按不熟悉排名（不熟悉的词根缀在前）'
+              }
+              onClick={onToggleSort}
+            >
+              {sort === 'unfamiliarity' ? '按不熟悉排名 ✓' : '按不熟悉排名'}
+            </button>
+          ) : null}
+          {overrideAvailable && onToggleMeaningMode ? (
+            <button
+              type="button"
+              className="rt-toggle"
+              data-testid="rt-meaning-mode-toggle"
+              onClick={onToggleMeaningMode}
+            >
+              {meaningMode === 'override' ? '查看原始含义' : '查看整理后含义'}
+            </button>
+          ) : null}
+        </div>
       </div>
       {tree.groups.map((group) => (
         <GroupSection

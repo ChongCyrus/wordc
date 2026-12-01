@@ -2507,3 +2507,67 @@ button.root-etymology-part {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* ---------- 0.21.0：注释面文字可选中复制 ----------
+ * 学习页根节点为保证「长按不误选、手势顺畅」设置了 user-select: none；
+ * 这里把**注释面正文类文本**重新放开为可选中（词根缀源、词源、笔记、助记、含义、例句、说明块），
+ * 但按钮/卡片点击区/计数区保持不可选中，避免影响点击与翻页。
+ */
+.study-annotation-wrap,
+.study-annotation-wrap .annotation-stage,
+.study-annotation-wrap .root-etymology-card,
+.study-annotation-wrap .wc-root-process,
+.study-annotation-wrap .wc-root-process-list,
+.study-annotation-wrap .wc-root-process-tips,
+.study-annotation-wrap .user-content-text,
+.study-annotation-wrap .annotation-root-text,
+.study-annotation-wrap .annotation-root-mnemonic,
+.study-annotation-wrap .annotation-root-word,
+.study-annotation-wrap .annotation-root-label,
+.study-annotation-wrap .annotation-row,
+.study-annotation-wrap .annotation-example,
+.study-annotation-wrap .annotation-mnemonic,
+.study-annotation-wrap .wc-info,
+.study-annotation-wrap .wc-info-line,
+.study-annotation-wrap .wc-info-example,
+.study-annotation-wrap .wc-info-en,
+.study-annotation-wrap .wc-info-cn,
+.study-annotation-wrap .wc-info-mnemonic,
+.study-annotation-wrap .wc-root-etymology-part,
+.study-annotation-wrap .wc-root-etymology-line,
+.study-page--memory .wc-info,
+.study-page--memory .wc-info-line,
+.study-page--memory .wc-info-example,
+.study-page--memory .wc-info-en,
+.study-page--memory .wc-info-cn,
+.study-page--memory .wc-info-mnemonic,
+.study-page--memory .user-content-text,
+.study-page--memory .wc-root-etymology,
+.study-page--memory .wc-root-etymology-part,
+.study-page--memory .wc-root-etymology-line,
+.study-page--memory .wc-root-process,
+.study-page--memory .wc-root-process-list,
+.study-page--memory .wc-root-process-tips,
+.study-page--memory .root-affix-composition {
+  -webkit-user-select: text;
+  user-select: text;
+  /* 选中文本时的系统长按菜单需要能触发：放开默认手势拦截至自动 */
+  -webkit-touch-callout: default;
+}
+/* 可选中区块内的按钮仍不参与选择（按钮文字不该被拖选） */
+.study-annotation-wrap button,
+.study-page--memory button,
+.study-annotation-wrap .mm-btn,
+.study-page--memory .mm-btn {
+  -webkit-user-select: none;
+  user-select: none;
+}
+/* 说明块追加的两条建议（0.21.0） */
+.wc-root-process-tips {
+  margin: 8px 0 0;
+  padding-left: 20px;
+  display: block;
+  list-style: disc outside;
+  color: var(--mm-text-2);
+}
+.wc-root-process-tips li { overflow-wrap: anywhere; display: list-item; margin: 0 0 4px; }

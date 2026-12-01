@@ -102,7 +102,17 @@ export function RootAffixStage({
   const currentCount = cardCounts[index] ?? 0
   const currentTotal = card?.total ?? 1
 
-  const tap = () => {
+  /**
+   * 0.21.0：注释面/记忆页文字可选中后，长按拖选会落到点击区上。
+   * 点在「可选中文本块」里时不计数（否则复制词源文字会误加次数）。
+   */
+  const SELECTABLE_SELECTOR =
+    '.wc-info, .root-affix-composition, .wc-root-etymology, .wc-root-process, .user-content-line'
+
+  const tap = (event?: React.MouseEvent) => {
+    const target = event?.target as HTMLElement | null
+    if (target?.closest('button, a, input, label, select, textarea, summary, details')) return
+    if (target?.closest(SELECTABLE_SELECTOR)) return
     if (threeTapRecall && tapCount === 0) {
       setTapCount(1)
       return
@@ -136,7 +146,7 @@ export function RootAffixStage({
             ? `${card?.typeLabel ? `${card.typeLabel} ` : ''}${card?.key}：${card?.value}`
             : `${card?.typeLabel ? `${card.typeLabel} ` : ''}${card?.key}，点击显示含义`
         }
-        onClick={tap}
+        onClick={(event) => tap(event)}
         onKeyDown={(event) => {
           if (event.key === 'Enter' || event.key === ' ') {
             event.preventDefault()
@@ -167,10 +177,12 @@ export function RootAffixStage({
         </div>
         {/* 0.20.0 需求1（已与用户确认）：每张词根缀卡翻转出含义后，卡片下方显示整词「组合：…」 */}
         {showMeaning && card?.kind === 'part' && compositionText ? (
-          <div className="root-affix-composition">{compositionText}</div>
+          <div className="root-affix-composition" onClick={(event) => event.stopPropagation()}>
+            {compositionText}
+          </div>
         ) : null}
         {showMeaning ? (
-          <div className="wc-info">
+          <div className="wc-info" onClick={(event) => event.stopPropagation()}>
             {card?.kind === 'part' ? (
               <>
                 <div className="wc-info-caption">代表词</div>

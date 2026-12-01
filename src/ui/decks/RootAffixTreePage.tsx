@@ -18,7 +18,8 @@ import { Button } from '../components/Buttons'
 import { RootTreeAiActions } from '../root-tree/RootTreeAiActions'
 import { RootTreeView } from '../root-tree/RootTreeView'
 import type { RootTreeMeaningMode } from '../root-tree/RootTreeView'
-import { buildRootTreeForWords, filterRootTree } from '../root-tree/root-tree-model'
+import { buildRootTreeForWords, filterRootTree, sortRootTree } from '../root-tree/root-tree-model'
+import type { RootTreeSort } from '../root-tree/root-tree-model'
 import { loadWordsForRequest } from '../root-tree/root-tree-source'
 import {
   readRootTreeRequest,
@@ -63,6 +64,8 @@ export default function RootAffixTreePage({
   const [requestDiag, setRequestDiag] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [meaningMode, setMeaningMode] = useState<RootTreeMeaningMode>('override')
+  // 0.21.0：默认排序 vs 按不熟悉排名（只影响展示顺序，不改树数据）
+  const [sortMode, setSortMode] = useState<RootTreeSort>('default')
 
   // 读 sessionStorage 交接请求（冷启动首次可能短暂读不到：短重试，避免误显示空态）
   useEffect(() => {
@@ -165,8 +168,9 @@ export default function RootAffixTreePage({
 
   const filtered = useMemo(() => {
     if (state.status !== 'ready') return null
-    return filterRootTree(state.tree, query)
-  }, [state, query])
+    // 先按搜索过滤，再按所选排序（不熟悉排名时每组内重排，组顺序不变）
+    return sortRootTree(filterRootTree(state.tree, query), sortMode)
+  }, [state, query, sortMode])
 
   const overrideAvailable = useMemo(() => {
     if (state.status !== 'ready') return false
@@ -322,6 +326,10 @@ export default function RootAffixTreePage({
                 setMeaningMode((prev) => (prev === 'override' ? 'raw' : 'override'))
               }
               overrideAvailable={overrideAvailable}
+              sort={sortMode}
+              onToggleSort={() =>
+                setSortMode((prev) => (prev === 'unfamiliarity' ? 'default' : 'unfamiliarity'))
+              }
             />
             <div className="rt-note">
               含义按各词词源合并去重计数（×N = 出现在 N 个词里）；点分组标题折叠，点词根缀看代表词。

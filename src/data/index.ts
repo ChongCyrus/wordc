@@ -1150,6 +1150,8 @@ export {
   mergeAffixMeanings,
   applyRootAffixTreeOverrides,
   collectRootAffixAiRequests,
+  normalizeUnfamiliarity,
+  wordUnfamiliarityFromStats,
 } from './root-affix-tree'
 export type {
   RootAffixTreeWordInput,
@@ -1161,6 +1163,7 @@ export type {
   RootAffixTreeResult,
   RootAffixTreeBuildOptions,
   RootAffixTreeAiRequest,
+  RootAffixTreeUnfamiliarity,
 } from './root-affix-tree'
 export {
   ROOT_AFFIX_OVERRIDE_PREFIX,

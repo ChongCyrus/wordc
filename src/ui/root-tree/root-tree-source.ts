@@ -8,7 +8,8 @@
  *
  * 全部只读：不新增任何数据写路径（任务书 §T5 硬约束）。
  */
-import { getWords, getWordsPage, listDecks } from '../../data'
+import { getStates, getWords, getWordsPage, listDecks } from '../../data'
+import { wordUnfamiliarityFromStats } from '../../data'
 import type { RootAffixTreeWordInput } from '../../data'
 import {
   ROOT_TREE_ALL_MAX_WORDS,
@@ -58,6 +59,14 @@ export interface RootTreeWordPageQuery {
   dimension?: 'meaning' | 'coreSense'
 }
 
+/** 学习状态行（只取算不熟悉度需要的字段） */
+export interface RootTreeStateRow {
+  wordId: string
+  meaningStats?: Record<string, { clicks?: number; encounters?: number }> | null
+  /** 词根缀级不熟悉度（注释面点词根缀标记；最贴近「词根缀不熟悉度」） */
+  partStats?: Record<string, { clicks?: number; encounters?: number }> | null
+}
+
 /** 分页取词依赖（单测可注入，避免依赖 IndexedDB） */
 export interface RootTreeSourceDeps {
   getWords: (wordIds: readonly string[]) => Promise<RootTreeWordRow[]>
@@ -66,9 +75,16 @@ export interface RootTreeSourceDeps {
     query?: RootTreeWordPageQuery,
   ) => Promise<RootTreeWordPageRow>
   listDecks: () => Promise<RootTreeDeckRow[]>
+  /** 批量取学习状态（用于不熟悉度；缺失时降级为全部 null，不阻塞建树） */
+  getStates?: (wordIds: readonly string[]) => Promise<RootTreeStateRow[]>
 }
 
-const DEFAULT_DEPS: RootTreeSourceDeps = { getWords, getWordsPage, listDecks }
+const DEFAULT_DEPS: RootTreeSourceDeps = {
+  getWords,
+  getWordsPage,
+  listDecks,
+  getStates: (wordIds) => getStates(wordIds),
+}
 
 function depsOf(overrides?: Partial<RootTreeSourceDeps>): RootTreeSourceDeps {
   return { ...DEFAULT_DEPS, ...(overrides ?? {}) }
@@ -141,6 +157,51 @@ export async function loadAllScopeWords(
   return words
 }
 
+/**
+ * 给词集补「不熟悉度」（只读）：批量取 states → 词级 clicks/encounters 均值。
+ * 取状态失败时静默降级（全部 null），不影响树构建。
+ */
+export async function attachUnfamiliarity(
+  words: readonly RootAffixTreeWordInput[],
+  deps?: Partial<RootTreeSourceDeps>,
+): Promise<RootAffixTreeWordInput[]> {
+  if (words.length === 0) return []
+  const source = depsOf(deps)
+  const reader = source.getStates
+  if (!reader) return words.map((word) => ({ ...word, unfamiliarity: null }))
+  const ids = words.map((word) => word.wordId).filter((id) => id.length > 0)
+  const byId = new Map<string, number | null>()
+  /** wordId → (节点 key → 该词根缀自身的不熟悉度) */
+  const partById = new Map<string, Record<string, number>>()
+  try {
+    // 分块读取：大词集（全部英语词根缀 1w+ 词）一次 bulkGet 会卡主线程
+    for (let index = 0; index < ids.length; index += ROOT_TREE_WORD_PAGE_SIZE) {
+      const chunk = ids.slice(index, index + ROOT_TREE_WORD_PAGE_SIZE)
+      const rows = await reader(chunk)
+      for (const row of rows) {
+        if (!row?.wordId) continue
+        byId.set(row.wordId, wordUnfamiliarityFromStats(row.meaningStats))
+        const parts: Record<string, number> = {}
+        for (const [key, stat] of Object.entries(row.partStats ?? {})) {
+          const encounters = Number(stat?.encounters)
+          const clicks = Number(stat?.clicks)
+          if (!Number.isFinite(encounters) || encounters <= 0) continue
+          if (!Number.isFinite(clicks) || clicks < 0) continue
+          parts[key] = Math.max(0, Math.min(1, clicks / encounters))
+        }
+        if (Object.keys(parts).length > 0) partById.set(row.wordId, parts)
+      }
+    }
+  } catch {
+    return words.map((word) => ({ ...word, unfamiliarity: null, partUnfamiliarity: null }))
+  }
+  return words.map((word) => ({
+    ...word,
+    unfamiliarity: byId.get(word.wordId) ?? null,
+    partUnfamiliarity: partById.get(word.wordId) ?? null,
+  }))
+}
+
 /** 按 wordId 批量取词（today / deck-filter 共用；分批避免单次 bulkGet 过大） */
 export async function loadWordsByIds(
   wordIds: readonly string[],
@@ -168,6 +229,10 @@ export async function loadWordsForRequest(
   isAlive: () => boolean = () => true,
   deps?: Partial<RootTreeSourceDeps>,
 ): Promise<RootAffixTreeWordInput[]> {
-  if (request.source === 'all') return loadAllScopeWords(onProgress, isAlive, deps)
-  return loadWordsByIds(request.wordIds, onProgress, isAlive, deps)
+  const words =
+    request.source === 'all'
+      ? await loadAllScopeWords(onProgress, isAlive, deps)
+      : await loadWordsByIds(request.wordIds, onProgress, isAlive, deps)
+  // 0.21.0：附上词级不熟悉度（供树「按不熟悉排名」；只读，失败降级为 null）
+  return attachUnfamiliarity(words, deps)
 }

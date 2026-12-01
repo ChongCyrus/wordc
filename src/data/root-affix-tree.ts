@@ -20,6 +20,16 @@ export interface RootAffixTreeWordInput {
   deckId?: string
   /** 该词的词根缀源（与 rootEtymology 同构） */
   rootEtymology?: { parts?: Array<{ type?: string; text?: string; meaning?: string }>; composition?: string } | null
+  /**
+   * 该词的「不熟悉度」（0–1，越大越不熟；null/缺省 = 没有学习数据）。
+   * 来自 meaningStats（单词含义级），只用于树上聚合排序，不参与含义合并。
+   */
+  unfamiliarity?: number | null
+  /**
+   * 该词各「词根缀」的不熟悉度：key 为 `${type}:${归一化text}`（与 partStats / 树节点 key 同构）。
+   * 来自 partStats（注释面点词根缀标记），比单词级更贴近「词根缀不熟悉度」。
+   */
+  partUnfamiliarity?: Record<string, number | null> | null
 }
 
 export type RootAffixTreeNodeType = 'prefix' | 'root' | 'suffix' | 'other'
@@ -43,6 +53,26 @@ export interface RootAffixTreeNode {
   meanings: RootAffixTreeMeaning[]
   /** AI/用户整理后的覆盖含义集（存在时 UI 优先展示它，并把原始 meanings 作为「原始含义」辅助信息） */
   override?: RootAffixTreeOverride
+  /**
+   * 该词根缀下「有学习数据」的词的聚合不熟悉度（0–1，越大越不熟）。
+   * 没有任何词有数据时是 null（UI 显示「不熟悉 —」并在排序时排最后）。
+   */
+  unfamiliarity: RootAffixTreeUnfamiliarity
+}
+
+/** 词根缀的聚合不熟悉度（只为「按不熟悉排名」服务，不写回任何数据） */
+export interface RootAffixTreeUnfamiliarity {
+  /** 有数据的词的不熟悉度均值；无数据为 null */
+  avg: number | null
+  /** 有数据的词里最高的不熟悉度；无数据为 null */
+  max: number | null
+  /** 参与统计的词数（有学习数据的词） */
+  words: number
+  /**
+   * 数据来源：`part` = 该词根缀的 partStats（注释面点词根缀标记，最准）；
+   * `word` = 退化为单词含义级不熟悉度；null = 无数据。
+   */
+  source: 'part' | 'word' | null
 }
 
 export interface RootAffixTreeOverride {
@@ -223,6 +253,26 @@ export function mergeAffixMeanings(rawMeanings: string[]): RootAffixTreeMeaning[
   return sortMeaningAccs([...accs.values()])
 }
 
+/**
+ * 从一个词的 meaningStats（或 coreSenseStats）算「单词级不熟悉度」：各含义 clicks/encounters 的均值。
+ * 与词库列表页的口径一致（DeckDetailPage 的 familiarityMap），无有效 encounters 时返回 null。
+ */
+export function wordUnfamiliarityFromStats(
+  stats: Record<string, { clicks?: number; encounters?: number }> | null | undefined,
+): number | null {
+  if (!stats || typeof stats !== 'object') return null
+  const values: number[] = []
+  for (const stat of Object.values(stats)) {
+    const encounters = Number(stat?.encounters)
+    const clicks = Number(stat?.clicks)
+    if (!Number.isFinite(encounters) || encounters <= 0) continue
+    if (!Number.isFinite(clicks) || clicks < 0) continue
+    values.push(Math.max(0, Math.min(1, clicks / encounters)))
+  }
+  if (values.length === 0) return null
+  return values.reduce((sum, value) => sum + value, 0) / values.length
+}
+
 interface NodeAcc {
   type: RootAffixTreeNodeType
   text: string
@@ -231,6 +281,41 @@ interface NodeAcc {
   /** 代表词（首见顺序，受 maxWordsPerNode 截断） */
   words: string[]
   meanings: Map<string, MeaningAcc>
+  /** wordKey → 该词不熟悉度（只收 0–1 的有效数值） */
+  unfamiliarities: Map<string, number>
+  /** 该词根缀自身的 partStats 不熟悉度（按词，key = wordKey） */
+  partUnfamiliarities: Map<string, number>
+}
+
+/** 把任意输入收敛成 0–1 的不熟悉度；非法值返回 null */
+export function normalizeUnfamiliarity(raw: unknown): number | null {
+  // null/undefined/空串代表「没有学习数据」，不能当成 0（0 = 完全不陌生）
+  if (raw == null || (typeof raw === 'string' && raw.trim() === '')) return null
+  const value = Number(raw)
+  if (!Number.isFinite(value)) return null
+  return Math.max(0, Math.min(1, value))
+}
+
+function summarizeValues(values: Iterable<number>, source: 'part' | 'word'): RootAffixTreeUnfamiliarity {
+  let sum = 0
+  let max: number | null = null
+  let count = 0
+  for (const value of values) {
+    sum += value
+    count += 1
+    if (max == null || value > max) max = value
+  }
+  if (count === 0) return { avg: null, max: null, words: 0, source: null }
+  return { avg: sum / count, max, words: count, source }
+}
+
+/**
+ * 节点不熟悉度：**优先 partStats（该词根缀自身被标记的不熟悉度）**，
+ * 没有时退化为单词含义级不熟悉度；两者都无 → 无数据。
+ */
+function summarizeNodeUnfamiliarity(node: NodeAcc): RootAffixTreeUnfamiliarity {
+  if (node.partUnfamiliarities.size > 0) return summarizeValues(node.partUnfamiliarities.values(), 'part')
+  return summarizeValues(node.unfamiliarities.values(), 'word')
 }
 
 function compareNodes(a: NodeAcc, b: NodeAcc): number {
@@ -283,13 +368,27 @@ export function buildRootAffixTree(
 
       let node = nodes.get(nodeKey)
       if (!node) {
-        node = { type, text, wordKeys: new Set(), words: [], meanings: new Map() }
+        node = {
+          type,
+          text,
+          wordKeys: new Set(),
+          words: [],
+          meanings: new Map(),
+          unfamiliarities: new Map(),
+          partUnfamiliarities: new Map(),
+        }
         nodes.set(nodeKey, node)
       }
       if (!node.wordKeys.has(wordKey)) {
         node.wordKeys.add(wordKey)
         if (node.words.length < maxWordsPerNode) node.words.push(headword || wordKey)
       }
+      const unfamiliarity = normalizeUnfamiliarity(word.unfamiliarity)
+      if (unfamiliarity != null) node.unfamiliarities.set(wordKey, unfamiliarity)
+      // 词根缀级（partStats）：同一词对该词根缀的标记优先于单词级
+      const partRaw = word.partUnfamiliarity?.[nodeKey]
+      const partValue = normalizeUnfamiliarity(partRaw)
+      if (partValue != null) node.partUnfamiliarities.set(wordKey, partValue)
 
       for (const token of splitMeaningTokens(rawMeaning, splitMeanings)) {
         const key = token.toLowerCase()
@@ -318,6 +417,7 @@ export function buildRootAffixTree(
         wordCount: node.wordKeys.size,
         words: [...node.words],
         meanings: sortMeaningAccs([...node.meanings.values()]),
+        unfamiliarity: summarizeNodeUnfamiliarity(node),
       } satisfies RootAffixTreeNode
     })
     groups.push({ type, label: GROUP_LABELS[type], nodes: groupNodes })

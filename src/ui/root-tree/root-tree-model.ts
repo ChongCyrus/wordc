@@ -99,5 +99,56 @@ export function countTreeNodes(tree: RootAffixTreeResult): number {
   return tree.groups.reduce((sum, group) => sum + group.nodes.length, 0)
 }
 
+/** 树节点排序方式：默认（出现词数降序）｜按不熟悉排名（不熟悉度降序） */
+export type RootTreeSort = 'default' | 'unfamiliarity'
+
+/** 节点排序键：不熟悉度（无数据排最后）→ 单词数 → 文本；返回新数组 */
+export function sortTreeNodes(
+  nodes: readonly RootAffixTreeNode[],
+  sort: RootTreeSort,
+): RootAffixTreeNode[] {
+  const list = [...nodes]
+  if (sort !== 'unfamiliarity') return list
+  const avgOf = (node: RootAffixTreeNode): number => {
+    const avg = node.unfamiliarity?.avg
+    return avg == null ? -1 : avg
+  }
+  const maxOf = (node: RootAffixTreeNode): number => {
+    const max = node.unfamiliarity?.max
+    return max == null ? -1 : max
+  }
+  return list.sort((a, b) => {
+    const avgDiff = avgOf(b) - avgOf(a)
+    if (Math.abs(avgDiff) > 1e-9) return avgDiff
+    const maxDiff = maxOf(b) - maxOf(a)
+    if (Math.abs(maxDiff) > 1e-9) return maxDiff
+    if (a.wordCount !== b.wordCount) return b.wordCount - a.wordCount
+    return a.text < b.text ? -1 : a.text > b.text ? 1 : 0
+  })
+}
+
+/** 按排序方式重排树上每组的节点（组顺序不变）；默认排序时原样返回 */
+export function sortRootTree(tree: RootAffixTreeResult, sort: RootTreeSort): RootAffixTreeResult {
+  if (sort !== 'unfamiliarity') return tree
+  return {
+    ...tree,
+    groups: tree.groups.map((group) => ({ ...group, nodes: sortTreeNodes(group.nodes, sort) })),
+  }
+}
+
+/** 有学习数据（不熟悉度可算）的词根缀数量，用于 UI 提示 */
+export function countNodesWithUnfamiliarity(tree: RootAffixTreeResult): number {
+  return tree.groups.reduce(
+    (sum, group) => sum + group.nodes.filter((node) => node.unfamiliarity?.avg != null).length,
+    0,
+  )
+}
+
+/** 不熟悉度百分比文本（无数据 → —） */
+export function unfamiliarityPercent(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value)) return '—'
+  return `${Math.round(Math.max(0, Math.min(1, value)) * 100)}%`
+}
+
 /** 默认折叠状态：全部展开（返回空集合 = 都不折叠） */
 export const ROOT_TREE_NO_COLLAPSED: readonly string[] = []

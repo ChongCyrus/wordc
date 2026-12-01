@@ -126,6 +126,8 @@ export function MemoryStage({
     const target = event?.target as HTMLElement | null
     // 点击 details/summary 折叠、按钮/输入等控件不应触发记忆计数
     if (target?.closest('details, summary, button, a, input, label, select, textarea')) return
+    // 0.21.0：可选中文本块（词源/说明/笔记等）里长按拖选时不计数
+    if (target?.closest('.wc-info, .wc-root-etymology, .wc-root-process, .user-content-line')) return
     onTap()
   }
 

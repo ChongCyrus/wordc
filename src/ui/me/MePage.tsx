@@ -89,7 +89,11 @@ import {
 } from '../../app/utils/files'
 import { APP_VERSION } from '../../app/version'
 import { BRAND } from '../../app/brand'
-import { DerivationTerm } from '../study/components/RootProcessDetails'
+import {
+  DerivationTerm,
+  ROOT_PROCESS_TIP_REMEMBER_BY_BASE_WORD,
+  ROOT_PROCESS_TIP_WHITEBOARD,
+} from '../study/components/RootProcessDetails'
 import { PageShell } from '../components/PageShell'
 import { SearchFilterBar } from '../components/SearchFilterBar'
 import { SectionBand, Card } from '../components/SectionBand'
@@ -1617,6 +1621,15 @@ export default function MePage() {
                 之后白板页复习也是根据 词根缀源 来推导、回忆含义/本义，通过 “加权记忆”模块来针对未能想到的映射或含义/本义针对性记忆、加强巩固。
               </li>
             </ol>
+            {/* 0.21.0：与 w-c 页说明块同口径的两条建议 */}
+            <ul
+              className="usage-guide-note"
+              style={{ margin: '0 0 8px', paddingLeft: 20, listStyle: 'disc outside' }}
+              data-testid="usage-guide-root-process-tips"
+            >
+              <li style={{ margin: '0 0 4px' }}>{ROOT_PROCESS_TIP_WHITEBOARD}</li>
+              <li style={{ margin: '0 0 4px' }}>{ROOT_PROCESS_TIP_REMEMBER_BY_BASE_WORD}</li>
+            </ul>
             <p className="mm-caption usage-guide-note" style={{ margin: '0 0 8px' }}>
               <strong>总而言之</strong>，本质原理就是建立记忆映射/实现映射的算法，从而转化为记忆这类算法。这样的好处是不易忘，“词 → 词根缀源” 是可以直接根据词本身构成得到的，于是通过 “词根缀源” 作为联想点/过渡来联想、推导得到 词义/本义 或确定 词义/本义的大方向 ，这样基本上不用刻意记或很容易记忆。
             </p>

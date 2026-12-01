@@ -320,3 +320,8 @@
 .rt-ai-progress { margin: 0; font-size: 12px; color: var(--mm-text-2); }
 .rt-ai-result p { margin: 0 0 8px; font-size: 13px; line-height: 1.6; }
 .rt-ai-error { color: var(--mm-danger, #e5484d); }
+
+/* ---------- 0.21.0：按不熟悉排名 ---------- */
+.rt-scope-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.rt-toggle.is-active { border-color: var(--mm-primary); color: var(--mm-primary-text); }
+.rt-node-unfamiliar { flex: 0 0 auto; font-size: 11px; color: var(--mm-text-3); white-space: nowrap; }
