@@ -11,6 +11,8 @@ import { AiRequestError } from './provider'
 import type { AiConfig, TokenUsage } from './types'
 import type { LlmProvider } from './provider'
 import { getDb } from '../db'
+import { getSettings } from '../settings.repo'
+import { derivationMeaningsOf } from '../derivation-map'
 import type { Word } from '../../core/types'
 
 export const DERIVATION_BATCH_MAX_ITEMS = 200
@@ -371,16 +373,13 @@ export interface ListDerivationCandidatesResult {
   truncated: boolean
 }
 
-function toCandidate(word: Word): DerivationBatchCandidate {
+function toCandidate(word: Word, excludeRareMeanings: boolean): DerivationBatchCandidate {
   return {
     wordId: word.id,
     deckId: word.deckId,
     word: word.headword,
-    meanings: word.meanings.map((meaning, index) => ({
-      index: index + 1,
-      cn: meaning.cn,
-      ...(meaning.pos ? { pos: meaning.pos } : {}),
-    })),
+    // 0.22.0：默认不把「不常考」含义发给模型（index 仍保留原始序号）
+    meanings: derivationMeaningsOf(word, { excludeRare: excludeRareMeanings }).meanings,
     hasDerivationMap: Boolean(
       word.derivationMap &&
         (word.derivationMap.rootLabel || word.derivationMap.text || word.derivationMap.mermaid),
@@ -410,7 +409,14 @@ export async function listDerivationBatchCandidates(
     return { items: [], total: 0, truncated: false }
   }
   if (opts.deckId) words = words.filter((word) => word.deckId === opts.deckId)
-  const candidates = words.map(toCandidate)
+  // 0.22.0：读取设置决定是否排除不常考含义（默认排除；读设置失败按排除处理）
+  let excludeRareMeanings = true
+  try {
+    excludeRareMeanings = (await getSettings())['derivation.excludeRareMeanings'] !== false
+  } catch {
+    excludeRareMeanings = true
+  }
+  const candidates = words.map((word) => toCandidate(word, excludeRareMeanings))
   const filtered = opts.includeGenerated
     ? candidates
     : candidates.filter((candidate) => !candidate.hasDerivationMap)

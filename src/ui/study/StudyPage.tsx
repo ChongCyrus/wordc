@@ -45,6 +45,7 @@ import {
   buildDerivationJson,
   findSubwordMeanings,
   generateDerivationMap,
+  derivationMeaningsOf,
   getDerivationMap,
   getNcMeaningIds,
   getRootEtymology,
@@ -256,6 +257,9 @@ export default function StudyPage() {
   const [subwordLoading, setSubwordLoading] = useState(false)
   const [generativeOpen, setGenerativeOpen] = useState(false)
   const [generativeSaveStatus, setGenerativeSaveStatus] = useState<string | null>(null)
+  // 0.22.0：生成式记忆内「编辑引申图」保存状态
+  const [generativeDerivationSaving, setGenerativeDerivationSaving] = useState(false)
+  const [generativeDerivationStatus, setGenerativeDerivationStatus] = useState<string | null>(null)
   const [generativeSettings] = useState(readGenerativeSettings)
   const [userEditor, setUserEditor] = useState<null | {
     mode: 'note' | 'mnemonic'
@@ -1551,11 +1555,11 @@ export default function StudyPage() {
                 try {
                   const config = await loadAiConfig()
                   if (!config.apiKey) throw Object.assign(new Error('未配置 Key'), { code: 'AI_NO_KEY' })
-                  const meanings = session.word.meanings.map((meaning, index) => ({
-                    index: index + 1,
-                    cn: meaning.cn,
-                    ...(meaning.pos ? { pos: meaning.pos } : {}),
-                  }))
+                  // 0.22.0：默认不把「不常考」含义发给 AI（设置可关）；index 仍是原始序号
+                  const meanings = derivationMeaningsOf(
+                    { meanings: session.word.meanings, rareMeaningIds },
+                    { excludeRare: appSettings?.['derivation.excludeRareMeanings'] !== false },
+                  ).meanings
                   const result = await generateDerivationMap(
                     {
                       word: session.word.headword,
@@ -1604,6 +1608,7 @@ export default function StudyPage() {
                   setDerivationViewerOpen(false)
                   setSubwords(null)
                   setGenerativeSaveStatus(null)
+                  setGenerativeDerivationStatus(null)
                   setGenerativeOpen(true)
                 }
               : undefined
@@ -1702,6 +1707,48 @@ export default function StudyPage() {
           }}
           aiBusy={derivationAiBusy}
           aiError={derivationAiError}
+          derivationSaving={generativeDerivationSaving}
+          derivationSaveStatus={generativeDerivationStatus}
+          onSaveDerivation={(draft) =>
+            (async () => {
+              setGenerativeDerivationSaving(true)
+              setGenerativeDerivationStatus(null)
+              try {
+                // 与右页编辑同一数据源：Word.derivationMap（本机 overlay）
+                const saved = await saveDerivationMap(session.word.wordId, {
+                  text: draft.text,
+                  mermaid: draft.mermaid,
+                  ...(draft.rootLabel ? { rootLabel: draft.rootLabel } : {}),
+                  source: 'manual',
+                })
+                setDerivationContents((prev) => {
+                  const current =
+                    prev[session.word.wordId] ??
+                    { mode: derivationMode, text: '', mermaid: '' }
+                  return {
+                    ...prev,
+                    [session.word.wordId]: {
+                      mode: current.mode,
+                      text: saved.text ?? draft.text,
+                      mermaid: saved.mermaid ?? draft.mermaid,
+                      ...(saved.rootLabel ? { rootLabel: saved.rootLabel } : {}),
+                      ...(saved.lines?.length ? { lines: saved.lines } : {}),
+                      source: saved.source ?? 'manual',
+                    },
+                  }
+                })
+                setGenerativeDerivationStatus('已保存引申图')
+                showToast('已保存引申图')
+              } catch (error) {
+                const message = error instanceof Error ? error.message : '保存引申图失败'
+                setGenerativeDerivationStatus(`保存失败：${message}`)
+                showToast(message)
+                throw error
+              } finally {
+                setGenerativeDerivationSaving(false)
+              }
+            })()
+          }
           onClose={() => setGenerativeOpen(false)}
           onSaveNc={(ids) => {
             void (async () => {
@@ -1746,14 +1793,14 @@ export default function StudyPage() {
               try {
                 const config = await loadAiConfig()
                 if (!config.apiKey) throw Object.assign(new Error('未配置 Key'), { code: 'AI_NO_KEY' })
+                // 0.22.0：默认不把「不常考」含义发给 AI（设置可关）；index 仍是原始序号
                 const result = await generateDerivationMap(
                   {
                     word: session.word.headword,
-                    meanings: session.word.meanings.map((meaning, index) => ({
-                      index: index + 1,
-                      cn: meaning.cn,
-                      ...(meaning.pos ? { pos: meaning.pos } : {}),
-                    })),
+                    meanings: derivationMeaningsOf(
+                      { meanings: session.word.meanings, rareMeaningIds },
+                      { excludeRare: appSettings?.['derivation.excludeRareMeanings'] !== false },
+                    ).meanings,
                   },
                   config,
                 )

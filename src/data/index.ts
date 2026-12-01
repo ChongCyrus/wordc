@@ -678,9 +678,14 @@ export {
 export type {
   MergedMnemonic, UserMnemonicInput, UserNoteInput } from './user-content'
 
-export { deleteDerivationMap, getDerivationMap, saveDerivationMap } from './derivation-map'
+export {
+  deleteDerivationMap,
+  getDerivationMap,
+  saveDerivationMap,
+  derivationMeaningsOf,
+} from './derivation-map'
 export type {
-  DerivationMap, DerivationMapInput } from './derivation-map'
+  DerivationMap, DerivationMapInput, DerivationMeaningSource } from './derivation-map'
 
 export { generateDerivationMap, validateDerivationMapDraft } from './ai/derivation-map'
 export type {

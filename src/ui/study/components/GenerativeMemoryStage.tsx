@@ -33,6 +33,19 @@ export interface GenerativeMemoryStageProps {
   aiError?: string | null
   onAiGenerate?: () => void
   onSaveMap?: () => void
+  /**
+   * 0.22.0：生成式记忆内直接编辑引申图（文字 / Mermaid / 生成元）。
+   * 不传则不显示「编辑引申图」（保持旧行为，测试可省略）。
+   */
+  onSaveDerivation?: (content: {
+    text: string
+    mermaid: string
+    rootLabel?: string
+  }) => void | Promise<void>
+  /** 保存中状态（父组件写入本机时置 true） */
+  derivationSaving?: boolean
+  /** 保存后的提示（父组件回填「已保存」/错误） */
+  derivationSaveStatus?: string | null
   /** 浮层内可见的保存反馈（task-182） */
   saveStatus?: string | null
   /** task-197：打开「AI助记·生成元映射」编辑/生成 */
@@ -75,6 +88,9 @@ export function GenerativeMemoryStage({
   aiError = null,
   onAiGenerate,
   onSaveMap,
+  onSaveDerivation,
+  derivationSaving = false,
+  derivationSaveStatus = null,
   saveStatus,
   onEditRootMnemonic,
   rootMnemonicText,
@@ -87,7 +103,20 @@ export function GenerativeMemoryStage({
   const [selected, setSelected] = useState<string[]>(initialNc)
   const [page, setPage] = useState(0)
   const [subTap, setSubTap] = useState<'full' | 'hidden' | 'verify'>('full')
-  const rootParagraph = extractRootParagraph(text)
+  // 0.22.0：引申图内联编辑（文字 / Mermaid / 生成元）
+  const [editingDerivation, setEditingDerivation] = useState(false)
+  const [draftText, setDraftText] = useState(text ?? '')
+  const [draftMermaid, setDraftMermaid] = useState(mermaid ?? '')
+  const [draftRootLabel, setDraftRootLabel] = useState(rootLabel ?? '')
+  const rootParagraph = extractRootParagraph(editingDerivation ? draftText : text)
+
+  // 打开/换词/外部内容变化时同步草稿（编辑中不覆盖用户输入）
+  useEffect(() => {
+    if (!open || editingDerivation) return
+    setDraftText(text ?? '')
+    setDraftMermaid(mermaid ?? '')
+    setDraftRootLabel(rootLabel ?? '')
+  }, [open, word, text, mermaid, rootLabel, editingDerivation])
 
   useEffect(() => {
     if (!open) return
@@ -96,8 +125,101 @@ export function GenerativeMemoryStage({
     setSelected(initialNc)
     setPage(0)
     setSubTap('full')
+    setEditingDerivation(false)
     // 只在打开/换词时重置；nc 保存回调会让 initialNc 变化，绝不能重置阶段
   }, [open, word, initialPhase])
+
+  const shownText = editingDerivation ? draftText : text
+  const shownMermaid = editingDerivation ? draftMermaid : mermaid
+  const shownRootLabel = editingDerivation ? draftRootLabel.trim() || undefined : rootLabel
+
+  /** 0.22.0：编辑区（阶段 1/4 共用） */
+  const derivationEditor = (
+    <div className="generative-derivation-editor" data-testid="generative-derivation-editor">
+      <label className="mm-field">
+        <span className="mm-field-label">生成元（本义，可留空）</span>
+        <input
+          className="mm-input"
+          aria-label="生成元"
+          value={draftRootLabel}
+          onChange={(event) => setDraftRootLabel(event.target.value)}
+          placeholder="如：落到身上"
+        />
+      </label>
+      <label className="mm-field">
+        <span className="mm-field-label">引申文字</span>
+        <textarea
+          className="mm-input generative-derivation-textarea"
+          aria-label="引申文字"
+          value={draftText}
+          rows={10}
+          onChange={(event) => setDraftText(event.target.value)}
+          placeholder="本义/核心义：前缀 in-（在上）+ 词根 cid（落）+ 后缀 -ence（名词后缀，表状态）→ 落到身上&#10;- 落到某处 → 事故发生的场所"
+        />
+      </label>
+      <label className="mm-field">
+        <span className="mm-field-label">Mermaid 代码</span>
+        <textarea
+          className="mm-input generative-derivation-textarea"
+          aria-label="Mermaid 代码"
+          value={draftMermaid}
+          rows={8}
+          onChange={(event) => setDraftMermaid(event.target.value)}
+          placeholder={'mindmap\n  root((落到身上))\n    场所'}
+        />
+      </label>
+      <div className="mm-btn-row">
+        <button
+          type="button"
+          className="mm-btn"
+          disabled={derivationSaving}
+          onClick={() => {
+            setEditingDerivation(false)
+            setDraftText(text ?? '')
+            setDraftMermaid(mermaid ?? '')
+            setDraftRootLabel(rootLabel ?? '')
+          }}
+        >
+          取消
+        </button>
+        <button
+          type="button"
+          className="mm-btn mm-btn--primary"
+          data-testid="generative-derivation-save"
+          disabled={derivationSaving}
+          onClick={() => {
+            const label = draftRootLabel.trim()
+            void Promise.resolve(
+              onSaveDerivation?.({
+                text: draftText,
+                mermaid: draftMermaid,
+                ...(label ? { rootLabel: label } : {}),
+              }),
+            ).then(() => setEditingDerivation(false))
+          }}
+        >
+          {derivationSaving ? '保存中…' : '保存'}
+        </button>
+      </div>
+      {derivationSaveStatus ? (
+        <div className="mm-caption" role="status" data-testid="generative-derivation-save-status">
+          {derivationSaveStatus}
+        </div>
+      ) : null}
+    </div>
+  )
+
+  /** 编辑开关按钮（阶段 1/4 共用） */
+  const derivationEditToggle = onSaveDerivation ? (
+    <button
+      type="button"
+      className="mm-btn mm-btn--sm"
+      data-testid="generative-derivation-edit"
+      onClick={() => setEditingDerivation((value) => !value)}
+    >
+      {editingDerivation ? '收起编辑' : '编辑引申图'}
+    </button>
+  ) : null
 
   const ncMeanings = useMemo(
     () => meanings.filter((meaning) => selected.includes(meaning.meaningId)),
@@ -148,31 +270,52 @@ export function GenerativeMemoryStage({
         <div className="generative-scroll">
           <p className="mm-caption">请记忆单词到生成元的映射，并理解它如何引申出各实际含义</p>
           <div className="generative-root" style={{ fontSize: `${Math.round(22 * rootFontScale)}px` }}>
-            {word} → {rootLabel ?? '（未生成，请点 AI 生成）'}
+            {word} → {shownRootLabel ?? '（未生成，请点 AI 生成或编辑）'}
           </div>
-          <div className="generative-text">
-            {text?.trim() ? <MarkdownText text={text} /> : <div className="mm-caption">请点击 AI 生成</div>}
-          </div>
-          {showMermaid ? <MermaidPreview source={mermaid ?? ''} /> : null}
+          {editingDerivation ? (
+            derivationEditor
+          ) : (
+            <>
+              <div className="generative-text">
+                {shownText?.trim() ? (
+                  <MarkdownText text={shownText} />
+                ) : (
+                  <div className="mm-caption">请点击 AI 生成或「编辑引申图」</div>
+                )}
+              </div>
+              {showMermaid ? <MermaidPreview source={shownMermaid ?? ''} /> : null}
+            </>
+          )}
           <div className="mm-btn-row generative-actions">
             {onAiGenerate ? (
               <button type="button" className="mm-btn" onClick={onAiGenerate} disabled={aiBusy}>
                 {aiBusy ? '生成中…' : 'AI 生成'}
               </button>
             ) : null}
-            {onSaveMap ? (
+            {derivationEditToggle}
+            {onSaveMap && !editingDerivation ? (
               <button type="button" className="mm-btn mm-btn--primary" onClick={onSaveMap}>
                 保存
               </button>
             ) : null}
           </div>
+          {editingDerivation && derivationSaveStatus ? (
+            <div className="mm-caption" role="status" data-testid="generative-derivation-save-status-bottom">
+              {derivationSaveStatus}
+            </div>
+          ) : null}
           {aiError ? <div className="mm-caption mm-danger-text">{aiError}</div> : null}
           {saveStatus ? (
             <div className="generative-feedback" role="status">
               {saveStatus}
             </div>
           ) : null}
-          <button type="button" className="mm-btn mm-btn--primary" onClick={() => setPhase(2)}>
+          <button
+            type="button"
+            className="mm-btn mm-btn--primary"
+            disabled={editingDerivation && Boolean(onSaveDerivation)}
+            onClick={() => setPhase(2)}
+          >
             下一步
           </button>
         </div>
@@ -308,11 +451,21 @@ export function GenerativeMemoryStage({
         <div className="generative-scroll">
           <p className="mm-caption">请记忆、默背下述生成元到各实际含义（尤其是 nc）的引申关系</p>
           <div className="generative-root" style={{ fontSize: `${Math.round(22 * rootFontScale)}px` }}>
-            {word} → {rootLabel ?? '—'}
+            {word} → {shownRootLabel ?? '—'}
           </div>
-          <div className="generative-text">
-            {text?.trim() ? <MarkdownText text={text} /> : <div className="mm-caption">请点击 AI 生成</div>}
-          </div>
+          {editingDerivation ? (
+            derivationEditor
+          ) : (
+            <>
+              <div className="generative-text">
+                {shownText?.trim() ? (
+                  <MarkdownText text={shownText} />
+                ) : (
+                  <div className="mm-caption">请点击 AI 生成或「编辑引申图」</div>
+                )}
+              </div>
+            </>
+          )}
           <div className="derivation-nc-list">
             <span className="mm-caption">nc：</span>
             {ncMeanings.length === 0 ? <span className="mm-caption">（无）</span> : null}
@@ -322,8 +475,21 @@ export function GenerativeMemoryStage({
               </span>
             ))}
           </div>
-          {showMermaid ? <MermaidPreview source={mermaid ?? ''} /> : null}
-          <button type="button" className="mm-btn mm-btn--primary" onClick={onClose}>
+          {!editingDerivation && showMermaid ? <MermaidPreview source={shownMermaid ?? ''} /> : null}
+          <div className="mm-btn-row">
+            {derivationEditToggle}
+          </div>
+          {editingDerivation && derivationSaveStatus ? (
+            <div className="mm-caption" role="status" data-testid="generative-derivation-save-status-bottom">
+              {derivationSaveStatus}
+            </div>
+          ) : null}
+          <button
+            type="button"
+            className="mm-btn mm-btn--primary"
+            disabled={editingDerivation && Boolean(onSaveDerivation)}
+            onClick={onClose}
+          >
             完成
           </button>
         </div>

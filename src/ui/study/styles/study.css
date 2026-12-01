@@ -2571,3 +2571,28 @@ button.root-etymology-part {
   color: var(--mm-text-2);
 }
 .wc-root-process-tips li { overflow-wrap: anywhere; display: list-item; margin: 0 0 4px; }
+
+/* ---------- 0.22.0：生成式记忆内联编辑引申图 ---------- */
+.generative-derivation-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1px solid var(--mm-border);
+  border-radius: var(--mm-radius-md);
+  background: var(--mm-surface);
+}
+.generative-derivation-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font-family: var(--mm-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  resize: vertical;
+  -webkit-user-select: text;
+  user-select: text;
+}

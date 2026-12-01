@@ -31,7 +31,7 @@ function providerReturning(text: string): LlmProvider & { calls: unknown[] } {
 
 describe('task-148/F8：AI 生成元→含义引申图', () => {
   it('prompt 版本 + 成功解析 rootLabel/mermaid/text；输入 c 全部进入 user prompt', async () => {
-    expect(PROMPT_VERSION_DERIVATION_MAP).toBe('v1.3-derivation-map')
+    expect(PROMPT_VERSION_DERIVATION_MAP).toBe('v1.4-derivation-map')
     const provider = providerReturning(JSON.stringify({
       rootLabel: '装载',
       mermaid: 'mindmap\n  root((装载))\n    收费\n    充电\n    指控',
@@ -68,6 +68,12 @@ describe('task-148/F8：AI 生成元→含义引申图', () => {
     expect(system).toContain('逻辑：')
     expect(system).toContain('不要为它硬凑引申')
     expect(system).toContain('lines')
+    // 0.22.0：生成元优先词根词缀拼接 + 后缀必须说明是什么后缀/表什么
+    expect(system).toContain('优先用「词根词缀拼接法」')
+    expect(system).toContain('本义/核心义：前缀 in-（在上）+ 词根 cid（落）+ 后缀 -ence（名词后缀，表状态）→ 落到身上')
+    expect(system).toContain('后缀必须说明是什么后缀、表什么')
+    expect(system).toContain('非词根词缀，按词源/意象')
+    expect(system).toContain('根节点措辞与 text 首行')
     expect(system).toContain('meaningIndexes')
     expect(system).toContain('根据这些信息归纳')
     expect(system).toContain('归纳性解释')

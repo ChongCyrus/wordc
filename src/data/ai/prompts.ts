@@ -472,7 +472,7 @@ export function buildSemanticsRepairPromptV4(previousUserPrompt: string, errorSu
 
 // ============ Prompt F8：生成元 → 含义 引申图（task-148/159） ============
 
-export const PROMPT_VERSION_DERIVATION_MAP = 'v1.3-derivation-map'
+export const PROMPT_VERSION_DERIVATION_MAP = 'v1.4-derivation-map'
 
 /** F8 输入：word + 全部 c（task-159：不再发送 coreSenses/本义集合） */
 export interface DerivationMapSource {
@@ -587,6 +587,18 @@ export function buildDerivationMapSystemPrompt(): string {
     '',
     '【核心句】本义是一个动作或意象；引申义是它在不同对象、场景、词性、抽象层级上的投影。',
     '',
+    '【生成元取法（最高优先级，务必遵守）】',
+    'A) **优先用「词根词缀拼接法」得到生成元**：先把单词拆成 前缀 / 词根 / 后缀，逐段给出含义，再把它们拼成一句可理解的「本义/核心义」。',
+    'B) 写法尽量严格照这个格式（每段都要有括号注释；**后缀必须说明是什么后缀、表什么**）：',
+    '   本义/核心义：前缀 in-（在上）+ 词根 cid（落）+ 后缀 -ence（名词后缀，表状态）→ 落到身上',
+    'C) 逐段要求：',
+    '   - 前缀：给出前缀本身 + 括号里的核心含义（如 `re-（回/再）`、`in-（在上/进入）`）；',
+    '   - 词根：给出词根 + 括号里的动作/意象（如 `cid（落）`、`port（拿/运）`）；',
+    '   - 后缀：术语 + 括号里「什么后缀 + 表什么」（如 `-ence（名词后缀，表状态）`、`-ify（动词后缀，表使变成）`、`-ous（形容词后缀，表充满…的）`）；',
+    '   - 最后用 `→` 给出拼起来之后的整体本义/核心义。',
+    'D) 只有在**确实无法用词根词缀解释**时才退回词源/意象（如借词、专有名词、无可靠词源），并在该行明确写「（非词根词缀，按词源/意象）」；不要为了套格式硬拆或编造词根。',
+    'E) text 的第一行、mermaid 的根节点、rootLabel 必须指向同一个生成元表述，不要一处写词根拼接、另一处写别的说法。',
+    '',
     '【硬性要求】',
     '1) 生成元是归纳性解释，不要求唯一标准答案；有可靠词源时可参考词源，但不要声称官方定义；不确定不要编造。',
     '2) 若发现某个 c 不是该 w 的正确含义（例如词库错误、把短语/派生词的含义挂错），**不要为它硬凑引申**：直接从 text/mermaid 中省略该 c，不要编造；也不必覆盖输入的全部 c。',
@@ -599,7 +611,7 @@ export function buildDerivationMapSystemPrompt(): string {
     '【输出要求（不变）】',
     '1) 只输出严格 JSON（不要 Markdown 代码块/解释/前后缀）：{"rootLabel":"string","mermaid":"string?","text":"string?","lines":[{"text":"string","meaningIndexes":[number]}]}；',
     '2) rootLabel：2–10 字中文，单一最共性生成元；',
-    '3) mermaid：优先 Mermaid mindmap（以 `mindmap` 开头），不可用时用 `flowchart LR`；',
+    '3) mermaid：优先 Mermaid mindmap（以 `mindmap` 开头），不可用时用 `flowchart LR`；根节点措辞与 text 首行「本义/核心义」一致；',
     '4) text：按示例格式（本义/核心义 + 分组 → 含义 + 逻辑）；text 中每个以「- 」开头的行都必须有唯一对应的 lines 条目；',
     '5) lines：数组，每条 {text:string, meaningIndexes:number[]}；text 必须与该 `- ` 行内容一致（可省略开头的「- 」）；meaningIndexes 只能取输入 c 的 index，不得编造；错误 c 从 text 与 lines 一起省略；',
     '6) 不得编造输入之外的含义/词性；错误 c 省略不引申；',

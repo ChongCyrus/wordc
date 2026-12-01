@@ -593,6 +593,21 @@ export default function SettingsPage() {
         />
       </div>
 
+      <SectionBand title="引申图 AI" />
+      <div className="mm-list">
+        <SettingRow
+          label="生成时排除不常考含义"
+          hint="开：AI 生成引申图时只发常考含义（被标记为不常考的 c 不参与）；关：全部含义都发给 AI"
+          control={
+            <Switch
+              label="引申图 AI 生成排除不常考含义"
+              checked={s['derivation.excludeRareMeanings'] !== false}
+              onChange={(checked) => void patch({ 'derivation.excludeRareMeanings': checked })}
+            />
+          }
+        />
+      </div>
+
       <SectionBand title="生成式记忆" />
       <div className="mm-list">
         <SettingRow

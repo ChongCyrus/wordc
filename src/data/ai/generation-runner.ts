@@ -50,7 +50,28 @@ async function buildSource(target: GenerationJobTarget, targetKey: string): Prom
     try {
       const word = await getDb().words.get(target.wordId)
       if (word) {
-        if (!Array.isArray(context.meanings)) context.meanings = word.meanings.map((meaning) => ({ id: meaning.id, cn: meaning.cn, pos: meaning.pos }))
+        if (!Array.isArray(context.meanings)) {
+          // 0.22.0：引申图 AI 默认排除「不常考」含义（设置关闭时全量）
+          if (target.kind === 'derivation') {
+            let excludeRare = true
+            try {
+              const { getSettings } = await import('../settings.repo')
+              excludeRare = (await getSettings())['derivation.excludeRareMeanings'] !== false
+            } catch {
+              excludeRare = true
+            }
+            const { derivationMeaningsOf } = await import('../derivation-map')
+            context.meanings = derivationMeaningsOf(word, { excludeRare }).meanings.map((meaning) => ({
+              // index 保留原始序号（1 起），供 AI lines.meaningIndexes 对回原词含义
+              index: meaning.index,
+              id: word.meanings[meaning.index - 1]?.id ?? '',
+              cn: meaning.cn,
+              pos: meaning.pos,
+            }))
+          } else {
+            context.meanings = word.meanings.map((meaning) => ({ id: meaning.id, cn: meaning.cn, pos: meaning.pos }))
+          }
+        }
         if (!Array.isArray(context.coreSenses)) {
           const effective = await getEffectiveContent(target.wordId).catch(() => null)
           context.coreSenses = effective?.coreSenses ?? []

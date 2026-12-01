@@ -19,6 +19,52 @@ export interface DerivationMapInput {
   source?: 'manual' | 'ai'
 }
 
+/** 引申图 AI 输入的一条含义（index 保留**原始 1 起序号**，不重排） */
+export interface DerivationMeaningSource {
+  index: number
+  cn: string
+  pos?: string
+}
+
+/**
+ * 0.22.0：引申图 AI 生成用的含义集合。
+ *
+ * - `excludeRare=true` 且该词有 rareMeaningIds 时，剔除被标记为「不常考」的含义；
+ * - **index 仍是原始序号（1 起）**，避免模型返回的 meaningIndexes 错位写到别的含义；
+ * - 若剔除后为空（全部含义都被标为不常考）→ 回退为全部含义，保证仍可生成。
+ *
+ * 纯函数：不读设置、不写库，便于单测与各调用点复用。
+ */
+export function derivationMeaningsOf(
+  word:
+    | {
+        meanings?: Array<{ id?: string; meaningId?: string; cn: string; pos?: string }> | null
+        rareMeaningIds?: string[] | null
+      }
+    | null
+    | undefined,
+  options: { excludeRare?: boolean } = {},
+): { meanings: DerivationMeaningSource[]; excluded: number; fallbackAll: boolean } {
+  const list = Array.isArray(word?.meanings) ? word!.meanings : []
+  const all: DerivationMeaningSource[] = list.map((meaning, index) => ({
+    index: index + 1,
+    cn: meaning.cn,
+    ...(meaning.pos ? { pos: meaning.pos } : {}),
+  }))
+  const excludeRare = options.excludeRare === true
+  const rare = new Set(excludeRare ? word?.rareMeaningIds ?? [] : [])
+  if (rare.size === 0) return { meanings: all, excluded: 0, fallbackAll: false }
+  const kept = all.filter((meaning) => {
+    const source = list[meaning.index - 1]
+    const id = source?.id ?? source?.meaningId ?? ''
+    return !rare.has(id)
+  })
+  if (kept.length === 0 || kept.length === all.length) {
+    return { meanings: all, excluded: 0, fallbackAll: kept.length === 0 }
+  }
+  return { meanings: kept, excluded: all.length - kept.length, fallbackAll: false }
+}
+
 async function getWordOrThrow(wordId: string): Promise<Word> {
   const word = await getDb().words.get(wordId)
   if (!word) throw new Error(`单词不存在：${wordId}`)

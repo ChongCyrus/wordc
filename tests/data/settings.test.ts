@@ -24,8 +24,8 @@ beforeEach(async () => {
 })
 
 describe('设置项默认值（SPEC §5，AC4）', () => {
-  it('全部设置 key 与其默认值（56 项：含 0.11.1 rootAffixCardStyle / 0.14 内容自动备份）', async () => {
-    expect(SETTING_KEYS).toHaveLength(56)
+  it('全部设置 key 与其默认值（57 项：含 0.22.0 引申图排除不常考）', async () => {
+    expect(SETTING_KEYS).toHaveLength(57)
     const settings = await getSettings()
     expect(settings['study.dailyGoal']).toBe(30)
     expect(settings['board.exampleCount']).toBe(2)
@@ -33,6 +33,7 @@ describe('设置项默认值（SPEC §5，AC4）', () => {
     expect(settings['board.showMeaningPhrases']).toBe(false) // F4：保存每个含义的词组显示设置
     expect(settings['derivation.markdown']).toBe(true) // F10：引申图 Markdown 渲染默认开
     expect(settings['derivation.swipeSensitivity']).toBe(1) // task-187：默认 1:1
+    expect(settings['derivation.excludeRareMeanings']).toBe(true) // 0.22.0：引申图 AI 默认排除不常考
     expect(settings['study.hideRareMeanings']).toBe(true) // 0.3.61：默认隐藏不常考含义
     expect(settings['study.markRareCoreSenses']).toBe(true) // 0.3.69：AI 标记不常考时也标本义（默认开）
     expect(settings['study.hideRareBlocks']).toBe(true) // 0.3.69：注释面/生成式默认隐藏不常考块

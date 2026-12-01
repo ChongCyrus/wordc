@@ -99,8 +99,10 @@ async function fallbackPackItem(
 function meaningsOf(source: MultiObjectSource): Array<{ index: number; cn: string; pos?: string }> {
   const context = source.context ?? {}
   return Array.isArray(context.meanings)
-    ? (context.meanings as Array<{ cn?: string; pos?: string }>).map((meaning, index) => ({
-        index: index + 1,
+    ? (context.meanings as Array<{ index?: number; cn?: string; pos?: string }>).map((meaning, index) => ({
+        // 0.22.0：调用方可能已剔除「不常考」含义 —— 必须沿用其**原始 1 起序号**，
+        // 否则 AI 返回的 meaningIndexes 会错位写到别的含义上。
+        index: typeof meaning.index === 'number' && meaning.index >= 1 ? meaning.index : index + 1,
         cn: meaning.cn ?? '',
         ...(meaning.pos ? { pos: meaning.pos } : {}),
       }))
@@ -134,6 +136,8 @@ export const MULTI_OBJECT_ADAPTERS: Record<MultiObjectAdapterKind, MultiObjectAd
   derivation: {
     validateItem: (raw) => validateDerivationMapDraft(raw),
     fallbackSingle: async (source, signal, deps) => {
+      // 0.22.0：默认排除「不常考」含义（source 由调用方用 derivationMeaningsOf 准备时已过滤；
+      // 这里保持透传，不重复读设置，避免与批量候选口径不一致）
       const meanings = meaningsOf(source)
       const result = await generateDerivationMap(
         { word: source.headword, meanings },

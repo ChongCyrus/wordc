@@ -82,6 +82,8 @@ export const SETTINGS_DEFAULTS: AppSettings = {
   'board.showMeaningPhrases': false,
   // F10：引申图文字支持轻量 Markdown 渲染（默认开）
   'derivation.markdown': true,
+  // 0.22.0：AI 生成引申图默认不把「不常考」含义发给模型（默认开）
+  'derivation.excludeRareMeanings': true,
   // task-187：右页滑动手势灵敏度（1=1:1；0.2–3.0）
   'derivation.swipeSensitivity': 1,
   'memory.totalRepeats': 3,
@@ -205,6 +207,7 @@ const RULES: Record<SettingKey, Rule> = {
   'board.showPhonetic': { kind: 'boolean' },
   'board.showMeaningPhrases': { kind: 'boolean' },
   'derivation.markdown': { kind: 'boolean' },
+  'derivation.excludeRareMeanings': { kind: 'boolean' },
   'derivation.swipeSensitivity': { kind: 'number', min: 0.2, max: 3, step: 0.1 },
   'memory.totalRepeats': { kind: 'number', min: 1, max: 10, step: 1 },
   'memory.weightedMin': { kind: 'number', min: 1, max: 10, step: 1 },

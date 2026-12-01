@@ -437,6 +437,11 @@ export type SettingsMap = {
   'board.showMeaningPhrases': boolean // F7：白板面各 c 英文词组（默认关）
   /** F10：引申图文字/Mermaid 轻量 Markdown 渲染（默认开） */
   'derivation.markdown': boolean
+  /**
+   * 0.22.0：引申图 AI 生成时是否排除「不常考」含义（默认 true）。
+   * 只影响发给模型的含义集合，不改 word.rareMeaningIds；返回的 meaningIndexes 仍按原始序号校验。
+   */
+  'derivation.excludeRareMeanings': boolean
   /** task-187：右页滑动手势灵敏度（默认 1=1:1；0.2–3.0，步长 0.1） */
   'derivation.swipeSensitivity': number
   // —— 记忆 w-c ——
