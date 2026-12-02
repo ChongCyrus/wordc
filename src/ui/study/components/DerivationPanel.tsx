@@ -5,6 +5,7 @@ import { registerNativeBack } from '../lib/native-back'
 import { MarkdownText } from './DerivationMarkdown'
 import type { DerivationMapContent } from './types'
 import { MultilineTextarea } from '../../components/MultilineTextarea'
+import { annotateNcLines, highlightNcNodesInSvg, markMermaidSvgString, markLineWithNc } from '../lib/nc-visual'
 
 export interface DerivationPanelProps {
   open: boolean
@@ -39,9 +40,31 @@ export interface DerivationPanelProps {
 
 /** 文本内容：生成元 → 场景/对象/词性 → 含义，完整换行；
  *  markdown=true 时按安全子集渲染，false 回退纯文本 pre-wrap（F10）。 */
-export function DerivationTextView({ text, markdown = false }: { text: string; markdown?: boolean }) {
-  if (markdown) return <MarkdownText text={text} />
-  return <pre className="derivation-map-text">{text}</pre>
+export function DerivationTextView({
+  text,
+  markdown = false,
+  ncLabels = [],
+}: {
+  text: string
+  markdown?: boolean
+  /** 0.23.4：nc 含义标签（命中行加 [nc] 徽标 + 高亮） */
+  ncLabels?: readonly string[]
+}) {
+  if (markdown) return <MarkdownText text={text} ncLabels={ncLabels} />
+  // 纯文本模式：给命中行加 [nc] 标记（保持等宽可复制）
+  const annotated = annotateNcLines(text, ncLabels)
+  const marked = annotated.some((item) => item.isNc)
+  if (!marked) return <pre className="derivation-map-text">{text}</pre>
+  return (
+    <pre className="derivation-map-text">
+      {annotated.map((item, index) => (
+        <span key={index} className={item.isNc ? 'derivation-md-nc' : undefined} data-nc={item.isNc ? '1' : undefined}>
+          {item.isNc ? markLineWithNc(item.line) : item.line}
+          {index < annotated.length - 1 ? '\n' : ''}
+        </span>
+      ))}
+    </pre>
+  )
 }
 
 let mermaidSeq = 0
@@ -50,9 +73,12 @@ let mermaidSeq = 0
 export function MermaidPreview({
   source,
   onViewerOpenChange,
+  ncLabels = [],
 }: {
   source: string
   onViewerOpenChange?: (open: boolean) => void
+  /** 0.23.4：需要标注为 nc 的含义标签（命中节点加 [nc] + 描边高亮） */
+  ncLabels?: readonly string[]
 }) {
   const [svg, setSvg] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -62,6 +88,12 @@ export function MermaidPreview({
     onViewerOpenChange?.(next)
   }
   const id = useMemo(() => `mmd-${++mermaidSeq}`, [source])
+  /** 0.23.4：Mermaid 渲染容器（用于给 nc 节点加高亮 class） */
+  const containerRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    if (!svg) return
+    highlightNcNodesInSvg(containerRef.current, ncLabels)
+  }, [svg, ncLabels])
 
   useEffect(() => {
     let alive = true
@@ -86,7 +118,12 @@ export function MermaidPreview({
         }
         api.initialize({ startOnLoad: false, securityLevel: 'strict' })
         const rendered = await api.render(id, code)
-        if (alive) setSvg(rendered.svg)
+        // 0.23.4：给 nc 含义的节点加 [nc] 前缀（同时在 mmdNcNodes 里标记，供样式描边）
+        const marked = markMermaidSvgString(rendered.svg, ncLabels)
+        if (alive) {
+          setSvg(marked.svg)
+          // 节点描边需要 DOM：渲染完在 effect 里对已挂载 svg 处理（下方 ref effect 负责）
+        }
       } catch (err) {
         if (alive) setError(err instanceof Error ? err.message : 'Mermaid 渲染失败')
       }
@@ -94,7 +131,7 @@ export function MermaidPreview({
     return () => {
       alive = false
     }
-  }, [source, id])
+  }, [source, id, ncLabels])
 
   if (!source.trim()) {
     return (
@@ -106,7 +143,12 @@ export function MermaidPreview({
   if (svg) {
     return (
       <>
-        <div className="derivation-mermaid" dangerouslySetInnerHTML={{ __html: svg }} />
+        <div className="derivation-mermaid" ref={containerRef} dangerouslySetInnerHTML={{ __html: svg }} />
+        {ncLabels.length > 0 ? (
+          <p className="derivation-mermaid-nc-note" data-testid="derivation-mermaid-nc-note">
+            【nc】标记的节点 = 不易从生成元 + 例句语境推断出具体指代的含义
+          </p>
+        ) : null}
         <button type="button" className="mm-btn mm-btn--sm" onClick={() => setViewer(true)}>
           全屏查看
         </button>
@@ -412,9 +454,9 @@ export function DerivationPanel({
           rows={10}
         />
       ) : mode === 'mermaid' ? (
-        <MermaidPreview source={mermaid} onViewerOpenChange={onViewerOpenChange} />
+        <MermaidPreview source={mermaid} onViewerOpenChange={onViewerOpenChange} ncLabels={ncLabels} />
       ) : text.trim() ? (
-        <DerivationTextView text={text} markdown={markdown} />
+        <DerivationTextView text={text} markdown={markdown} ncLabels={ncLabels} />
       ) : (
         <div className="mm-caption derivation-mermaid-empty">
           尚无文字内容：点「编辑」或「AI 生成」

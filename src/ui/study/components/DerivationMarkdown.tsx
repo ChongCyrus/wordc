@@ -1,4 +1,5 @@
 import { Fragment, type ReactNode } from 'react'
+import { textMatchesNc } from '../lib/nc-visual'
 
 /**
  * F10：F8 右页文字安全 Markdown 子集。
@@ -41,7 +42,16 @@ function renderLines(text: string, keyPrefix: string): ReactNode[] {
   return nodes
 }
 
-export function MarkdownText({ text }: { text: string }) {
+export interface MarkdownTextProps {
+  text: string
+  /**
+   * 0.23.4：需要高亮为 nc 的含义标签；命中行会加 `[nc]` 前缀 + `derivation-md-nc` 样式。
+   * 不传/空数组时行为与旧版一致。
+   */
+  ncLabels?: readonly string[]
+}
+
+export function MarkdownText({ text, ncLabels }: MarkdownTextProps) {
   const lines = text.replace(/\r\n?/g, '\n').split('\n')
   const blocks: ReactNode[] = []
   let index = 0
@@ -69,8 +79,16 @@ export function MarkdownText({ text }: { text: string }) {
       const items: ReactNode[] = []
       while (index < lines.length && /^\s*[-*]\s+/.test(lines[index] ?? '')) {
         const item = (lines[index] ?? '').replace(/^\s*[-*]\s+/, '')
+        const isNc = ncLabels && ncLabels.length > 0 ? textMatchesNc(item, ncLabels) : false
         items.push(
-          <li key={`ul-${key}-${items.length}`}>{renderInline(item, `ul-${key}-${items.length}`)}</li>,
+          <li
+            key={`ul-${key}-${items.length}`}
+            className={isNc ? 'derivation-md-nc' : undefined}
+            data-nc={isNc ? '1' : undefined}
+          >
+            {isNc ? <span className="derivation-md-nc-badge">nc</span> : null}
+            {renderInline(item, `ul-${key}-${items.length}`)}
+          </li>,
         )
         index += 1
       }
@@ -81,8 +99,16 @@ export function MarkdownText({ text }: { text: string }) {
       const items: ReactNode[] = []
       while (index < lines.length && /^\s*\d+\.\s+/.test(lines[index] ?? '')) {
         const item = (lines[index] ?? '').replace(/^\s*\d+\.\s+/, '')
+        const isNc = ncLabels && ncLabels.length > 0 ? textMatchesNc(item, ncLabels) : false
         items.push(
-          <li key={`ol-${key}-${items.length}`}>{renderInline(item, `ol-${key}-${items.length}`)}</li>,
+          <li
+            key={`ol-${key}-${items.length}`}
+            className={isNc ? 'derivation-md-nc' : undefined}
+            data-nc={isNc ? '1' : undefined}
+          >
+            {isNc ? <span className="derivation-md-nc-badge">nc</span> : null}
+            {renderInline(item, `ol-${key}-${items.length}`)}
+          </li>,
         )
         index += 1
       }

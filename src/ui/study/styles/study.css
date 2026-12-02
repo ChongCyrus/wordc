@@ -2629,3 +2629,54 @@ button.root-etymology-part {
 .annotation-pipeline-step.is-ok { color: var(--mm-primary-text); }
 .annotation-pipeline-step.is-failed { color: var(--mm-danger, #e5484d); }
 .annotation-pipeline-step.is-skipped { color: var(--mm-text-3); }
+
+/* ---------- 0.23.4：引申图里 nc 含义的视觉标记 ---------- */
+/* 文字层：命中的列表项整体高亮 + 前置 nc 徽标（黄底，与「不常考」区分） */
+.derivation-md-nc,
+pre.derivation-map-text .derivation-md-nc {
+  background: rgba(230, 180, 80, 0.16);
+  border-left: 3px solid #e6b450;
+  padding-left: 6px;
+  border-radius: 3px;
+}
+.derivation-markdown li.derivation-md-nc {
+  list-style: none;
+  margin-left: -1.1em;
+}
+.derivation-md-nc-badge {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: #e6b450;
+  color: #1c1a16;
+  font-size: 10px;
+  line-height: 16px;
+  font-weight: 700;
+  vertical-align: baseline;
+}
+/* Mermaid 层：nc 节点描边 + 底色（mmd-nc-node 由 highlightNcNodesInSvg 挂载） */
+.derivation-mermaid .mmd-nc-node > rect,
+.derivation-mermaid .mmd-nc-node > circle,
+.derivation-mermaid .mmd-nc-node > ellipse,
+.derivation-mermaid .mmd-nc-node > polygon,
+.derivation-mermaid .mmd-nc-node > path {
+  stroke: #e6b450 !important;
+  stroke-width: 2.5px !important;
+  stroke-dasharray: 5 3;
+  fill: rgba(230, 180, 80, 0.18) !important;
+}
+.derivation-mermaid .mmd-nc-node text,
+.derivation-mermaid .mmd-nc-node p,
+.derivation-mermaid .mmd-nc-node span {
+  color: #f1d08a !important;
+  font-weight: 700 !important;
+}
+/* 兜底：节点形状在子 g 里时，给整个 node 加过滤高亮 */
+.derivation-mermaid g.mmd-nc-node { filter: drop-shadow(0 0 3px rgba(230, 180, 80, 0.85)); }
+.derivation-mermaid-nc-note {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: #e6b450;
+}

@@ -29,6 +29,11 @@ export interface GenerativeMemoryStageProps {
   perScreen: number
   meanings: GenerativeMeaningView[]
   initialNc: string[]
+  /**
+   * 0.23.4：nc 含义的文字标签（与 initialNc 对应）。传了就在引申图文字/Mermaid 里高亮。
+   * 不传时自动从 meanings + initialNc 推导。
+   */
+  ncLabels?: readonly string[]
   aiBusy?: boolean
   aiError?: string | null
   onAiGenerate?: () => void
@@ -93,6 +98,7 @@ export function GenerativeMemoryStage({
   perScreen,
   meanings,
   initialNc,
+  ncLabels,
   aiBusy = false,
   aiError = null,
   onAiGenerate,
@@ -252,6 +258,15 @@ export function GenerativeMemoryStage({
     })
   }, [open, initialNc])
 
+  /** 0.23.4：nc 标签（优先入参，否则从 meanings+initialNc 推） */
+  const effectiveNcLabels = useMemo(
+    () =>
+      ncLabels && ncLabels.length > 0
+        ? ncLabels
+        : meanings.filter((meaning) => initialNc.includes(meaning.meaningId)).map((meaning) => meaning.cn),
+    [ncLabels, meanings, initialNc],
+  )
+
   const ncMeanings = useMemo(
     () => meanings.filter((meaning) => selected.includes(meaning.meaningId)),
     [meanings, selected],
@@ -309,12 +324,12 @@ export function GenerativeMemoryStage({
             <>
               <div className="generative-text">
                 {shownText?.trim() ? (
-                  <MarkdownText text={shownText} />
+                  <MarkdownText text={shownText} ncLabels={effectiveNcLabels} />
                 ) : (
                   <div className="mm-caption">请点击 AI 生成或「编辑引申图」</div>
                 )}
               </div>
-              {showMermaid ? <MermaidPreview source={shownMermaid ?? ''} /> : null}
+              {showMermaid ? <MermaidPreview source={shownMermaid ?? ''} ncLabels={effectiveNcLabels} /> : null}
             </>
           )}
           {ncMeanings.length > 0 ? (
@@ -518,7 +533,7 @@ export function GenerativeMemoryStage({
             <>
               <div className="generative-text">
                 {shownText?.trim() ? (
-                  <MarkdownText text={shownText} />
+                  <MarkdownText text={shownText} ncLabels={effectiveNcLabels} />
                 ) : (
                   <div className="mm-caption">请点击 AI 生成或「编辑引申图」</div>
                 )}
@@ -534,7 +549,7 @@ export function GenerativeMemoryStage({
               </span>
             ))}
           </div>
-          {!editingDerivation && showMermaid ? <MermaidPreview source={shownMermaid ?? ''} /> : null}
+          {!editingDerivation && showMermaid ? <MermaidPreview source={shownMermaid ?? ''} ncLabels={effectiveNcLabels} /> : null}
           <div className="mm-btn-row">
             {derivationEditToggle}
           </div>

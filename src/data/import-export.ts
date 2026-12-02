@@ -53,8 +53,8 @@ import { makeIssue, parseDeckFile, parseMigrationFile } from './schema'
 import { applyImportedSettings, getSettings } from './settings.repo'
 import type { RawWordInput } from './word-factory'
 
-export const GENERATOR = 'wordc@0.23.3'
-export const APP_VERSION = '0.23.3'
+export const GENERATOR = 'wordc@0.23.4'
+export const APP_VERSION = '0.23.4'
 
 /** 迁移包导出选项 */
 export interface ExportOptions {

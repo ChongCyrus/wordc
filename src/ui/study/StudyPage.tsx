@@ -1965,6 +1965,7 @@ export default function StudyPage() {
             examples: meaning.examples,
           }))}
           initialNc={ncMeaningIds}
+          ncLabels={session.word.meanings.filter((meaning) => ncMeaningIds.includes(meaning.meaningId)).map((meaning) => meaning.cn)}
           saveStatus={generativeSaveStatus}
           rootMnemonicText={rootMnemonicText}
           onEditRootMnemonic={() => {
