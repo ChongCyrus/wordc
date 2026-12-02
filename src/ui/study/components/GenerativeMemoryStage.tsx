@@ -53,6 +53,15 @@ export interface GenerativeMemoryStageProps {
   /** task-197：已保存的 w→生成元 映射助记（阶段2 只读展示，与注释面共享） */
   rootMnemonicText?: string
   onSaveNc: (ids: string[]) => void
+  /**
+   * 0.23.1：阶段 3「一键标 nc」——由父组件发起 AI 判定并弹预览，结果回写到 initialNc。
+   * 不传则不显示按钮（保持旧行为）。
+   */
+  onAiMarkNc?: () => void
+  /** 一键标 nc 进行中 */
+  ncMarkBusy?: boolean
+  /** 一键标 nc 不可用原因（无引申图时按钮置灰 + title） */
+  ncUnavailableReason?: string | null
   onClose: () => void
   /** 测试/调试：直接进入某阶段（默认 1） */
   initialPhase?: GenerativePhase
@@ -95,6 +104,9 @@ export function GenerativeMemoryStage({
   onEditRootMnemonic,
   rootMnemonicText,
   onSaveNc,
+  onAiMarkNc,
+  ncMarkBusy = false,
+  ncUnavailableReason = null,
   onClose,
   initialPhase = 1,
 }: GenerativeMemoryStageProps) {
@@ -220,6 +232,25 @@ export function GenerativeMemoryStage({
       {editingDerivation ? '收起编辑' : '编辑引申图'}
     </button>
   ) : null
+
+  /**
+   * 0.23.1：父组件在阶段 3 里点「一键标 nc」→ 预览应用后 `initialNc` 会变化。
+   * 这里只**并入新增的 nc**，不重置阶段/不丢弃用户当前勾选（避免刚标完就跳回阶段 1）。
+   */
+  useEffect(() => {
+    if (!open) return
+    setSelected((prev) => {
+      const next = [...prev]
+      let changed = false
+      for (const id of initialNc) {
+        if (!next.includes(id)) {
+          next.push(id)
+          changed = true
+        }
+      }
+      return changed ? next : prev
+    })
+  }, [open, initialNc])
 
   const ncMeanings = useMemo(
     () => meanings.filter((meaning) => selected.includes(meaning.meaningId)),
@@ -391,6 +422,23 @@ export function GenerativeMemoryStage({
           <div className="mm-caption">
             第 {page + 1} / {totalPages} 屏 · 已选 {selected.length} 个 nc
           </div>
+          {onAiMarkNc ? (
+            <div className="mm-btn-row generative-phase3-nc">
+              <button
+                type="button"
+                className="mm-btn"
+                data-testid="generative-mark-nc"
+                disabled={ncMarkBusy || Boolean(ncUnavailableReason)}
+                title={ncUnavailableReason ?? '按「生成元 + 例句语境能否推断出具体指代」自动标 nc，判定后可逐条取消'}
+                onClick={onAiMarkNc}
+              >
+                {ncMarkBusy ? '标 nc 中…' : '一键标 nc'}
+              </button>
+              <span className="mm-caption">
+                依据：本义/核心义代入真实例句后推不出具体指代的含义
+              </span>
+            </div>
+          ) : null}
           {pageItems.map((meaning) => {
             const active = selected.includes(meaning.meaningId)
             return (

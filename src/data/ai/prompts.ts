@@ -631,15 +631,20 @@ export function buildDerivationMapUserPrompt(source: DerivationMapSource): strin
 
 // ============ 0.23.0：一键标 nc（依据生成元是否能在真实例句里被推断出具体含义） ============
 
-export const PROMPT_VERSION_NC = 'v1.0-nc'
+/** 0.23.1：v1.0 过于「宁少勿滥」导致漏标，改为「先构造真实例句再判定 + 拿不准倾向标」 */
+export const PROMPT_VERSION_NC = 'v1.1-nc'
+
+/** 用户给定的 nc 定义原文（勿改字；改需同步 README/使用说明） */
+export const NC_DEFINITION_TEXT =
+  '所谓nc，就是把当前单词的引申图数据中文字部分的那个“本义/核心义”代入大多数情形下的真实阅读理解例句（尤其是考研）中后，不能根据相应例句环境推断得到具体含义/指代的未标记不常考（默认）的含义c。'
 
 export interface NcPromptSource {
   word: string
   /** 可选：调用方用于回填，prompt 不使用 */
   wordId?: string
-  /** 生成元 / 本义核心义（用户给定口径的核心输入） */
+  /** 生成元 / 本义核心义（**必须与引申图数据一致**，由调用方从 derivationMap 取） */
   rootLabel: string
-  /** 引申图文字原文（可选，帮助模型理解这个生成元的完整表述） */
+  /** 引申图文字全文（可选但强烈建议传：避免模型自行改写核心义） */
   rootText?: string
   /** 引申图第一段「本义/核心义」原文（可选） */
   rootFirstParagraph?: string
@@ -647,42 +652,77 @@ export interface NcPromptSource {
   meanings: Array<{ index: number; cn: string; pos?: string }>
 }
 
-/** 判定「nc（不能从生成元 + 例句语境推断出具体指代）」的含义 */
+/**
+ * 判定「nc（不能从生成元 + 例句语境推断出具体指代）」的含义。
+ *
+ * v1.1 关键改动（针对「实际有很多 nc 但模型几乎不标」）：
+ * - 把用户给的定义原文完整放进 prompt，并明确「默认要标」的倾向；
+ * - 强制**逐条先构造 2 句真实考研风格例句**，再判断「陌生人只看生成元+这两句」能否推出该含义；
+ * - 给正例（detach 三句 = 非 nc）与**反例**（推不出的 = nc）各一组，纠正单向偏置；
+ * - 去掉「宁少勿滥」这类压制性表述，改为「拿不准就标并写明卡在哪一步」；
+ * - 要求输出逐条判断 + 理由，便于用户核对，也让模型必须走完推理。
+ */
 export function buildNcSystemPrompt(): string {
   return [
     `你是考研英语词义编辑（prompt ${PROMPT_VERSION_NC}）。`,
-    '任务：给定一个单词 w、它的「生成元」（最共性本义/核心义），以及它的全部候选中文含义 c（index/cn/pos），',
-    '请找出其中属于 **nc** 的含义。',
+    '任务：给定单词 w、它的「生成元（本义/核心义）」以及引申图文字，判断候选中文含义 c 中哪些是 **nc**。',
     '',
-    '【nc 的定义（严格照此判定）】',
-    '把「本义/核心义」（生成元）代入**大多数情形下的真实阅读理解例句（尤其考研）**中后，',
-    '**不能**根据相应例句环境（上下文语境、搭配、作用或修饰对象等）推断得到具体含义/指代的含义 c，就是 nc。',
+    '【用户对 nc 的原始定义（必须严格照此执行）】',
+    NC_DEFINITION_TEXT,
     '',
-    '反过来，**非 nc** = 可以根据具体例句语境、搭配、作用/修饰对象等语境信息推断得到具体含义。例如 detach：',
-    '- detach a coupon from the magazine → 由「from the magazine」「coupon」可推出「物理分开（撕下）」→ 非 nc',
-    '- be detached from the world → 由「from the world」「be detached」可推出「抽象分开（超然）」→ 非 nc',
-    '- detach a unit to the front → 由「to the front」「unit」可推出「定向分开（派遣）」→ 非 nc',
-    '即：生成元 + 例句里的语境线索能落到该含义 → 不标。',
+    '换言之：读者只拿着「生成元」这个含义基点，去读**大多数情形下的真实阅读理解例句（尤其考研）**，',
+    '如果**看例句本身也推不出**这个具体含义/指代 → 该 c 是 nc；',
+    '如果例句里的语境线索（搭配、介词、作用对象、修饰对象、上下文）足以把生成元收窄到这个具体含义 → 非 nc。',
     '',
-    '【判定要求】',
-    '1) 宁少勿滥：只有**确实无法**由生成元 + 例句语境推断出的含义才标；能推出来的一律不标。',
-    '2) 不要因为「含义之间差异大」就标；要看的是「生成元 + 语境」能否推断。',
-    '3) 若某个 c 明显不是该词的正确含义（词库错误、挂错短语/派生词），可以标（它也无法推断）。',
-    '4) 只输出严格 JSON（不要 Markdown/代码块/解释）：{"ncMeaningIndexes":[number]}；',
-    '   index 必须来自输入的候选 c，不得编造；没有 nc 就输出空数组。',
-    '5) 若候选 c 为空，输出 {"ncMeaningIndexes":[]}。',
+    '【判定流程（必须对每个候选 c 逐条执行，不许跳步）】',
+    '第 1 步：为这个 c **写出 2 句真实考研风格例句**（短句即可，含典型搭配/介词/宾语）。',
+    '第 2 步：假设读者只知道「生成元」，看这 2 句里的语境线索，问：能否把生成元收窄到 c？',
+    '        - 能：写出「是靠哪个语境线索收窄的」→ 判非 nc。',
+    '        - 不能：写出「卡在哪一步（缺什么信息才推得出）」→ 判 nc。',
+    '第 3 步：给 c 的判定写一句 reason（中文，<=40 字）。',
+    '',
+    '【正例：可以推断出来 → 非 nc（用户提供的 detach 三句）】',
+    '生成元：分开。',
+    '- detach a coupon from the magazine → 物理分开（撕下）：由「coupon」「from the magazine」可定位为把纸片撕下 → 非 nc',
+    '- be detached from the world → 抽象分开（超然）：由「from the world」「be detached」可定位为精神上脱离 → 非 nc',
+    '- detach a unit to the front → 定向分开（派遣）：由「a unit」「to the front」可定位为把人/单位派出去 → 非 nc',
+    '',
+    '【反例：推不出来 → 就是 nc（示范「该标」长什么样）】',
+    '生成元：跑（快速移动）。',
+    '- 含义「经营（run a company）」：由「run」+「a company」可推「让公司跑起来=经营」→ 非 nc',
+    '- 含义「（丝袜）抽丝」：例句 a run in her stocking —— 只凭「跑」+「stocking」无法推出「抽丝」这个具体故障义，',
+    '  必须预先知道该含义才认得出 → 标 nc',
+    '- 含义「（选举中）竞选」：run for president —— 由「for president」可推「为职位而跑=竞选」→ 非 nc',
+    '说明：同一生成元下，能靠语境收窄的不标，收窄不了的才标；**不要因为「意思差得远」就标，也不要因为「据说常见」就一律不标**。',
+    '',
+    '【偏置（很重要，针对实测漏标）】',
+    '1) **默认倾向标 nc**：只有当你能明确指出「靠例句里哪个语境线索收窄到 c」时才判非 nc；',
+    '   找不到这样的线索、或必须预先知道 c 才认得出 → 就判 nc，不要因为「这个义看起来常见」而放过。',
+    '2) 判定依据是**能否从生成元与例句推出**，不是「这个义考不考」「常不常见」。常见义若推不出，同样是 nc。',
+    '3) 拿不准时：判 nc，并在 reason 里写清卡点（例如「只凭 running 无法区分跑步/经营/抽丝」）。',
+    '4) 若某 c 明显不是该词的正确含义（词库错误、挂错短语/派生词），也判 nc。',
+    '5) 候选里若只有 1 个含义，也要按上述流程走一遍再判。',
+    '',
+    '【输出】只输出严格 JSON（不要 Markdown/代码块/解释）：',
+    '{"items":[{"index":number,"nc":boolean,"reason":"string","exampleSentence":"string"}]}',
+    '- 每个候选 c 都必须出现且只出现一次；index 取自输入，不得编造、不得遗漏；',
+    '- exampleSentence：第 1 步构造的例句（可两句合写，<=80 字）；',
+    '- reason：判定理由（<=40 字，nc 时写卡点，非 nc 时写收窄线索）。',
   ].join('\n')
 }
 
 export function buildNcUserPrompt(source: NcPromptSource): string {
   return [
     `word = ${source.word}`,
+    '以下「生成元」与「引申图文字」**来自用户已有的引申图数据，必须原样使用**，不要自行改写、替换或另造核心义：',
     `生成元（本义/核心义）= ${source.rootLabel}`,
-    ...(source.rootFirstParagraph ? [`生成元原文第一段 = ${source.rootFirstParagraph}`] : []),
-    ...(source.rootText ? [`引申图文字原文 =\n${source.rootText}`] : []),
-    '候选含义 c（index 从 1 起；只标其中属于 nc 的）：',
+    ...(source.rootFirstParagraph ? [`引申图第一段原文 = ${source.rootFirstParagraph}`] : []),
+    ...(source.rootText ? [`引申图文字全文 =\n${source.rootText}`] : []),
+    '',
+    '候选含义 c（index 是原始序号，必须原样使用；请对每一条按判定流程逐条判断）：',
     JSON.stringify(source.meanings.map((meaning) => ({ index: meaning.index, cn: meaning.cn, ...(meaning.pos ? { pos: meaning.pos } : {}) }))),
-    '请输出 {"ncMeaningIndexes":[number]}（没有就空数组；index 来自上面候选 c）。',
+    '',
+    '输出 {"items":[{"index":...,"nc":true/false,"reason":"...","exampleSentence":"..."}]}，覆盖上面全部候选 index。',
   ].join('\n')
 }
 

@@ -688,8 +688,8 @@ export type {
   DerivationMap, DerivationMapInput, DerivationMeaningSource } from './derivation-map'
 
 export { generateDerivationMap, validateDerivationMapDraft } from './ai/derivation-map'
-export { generateNcMark, validateNcDraft } from './ai/nc'
-export type { NcMarkResult, GenerateNcOptions, NcPromptSource } from './ai/nc'
+export { generateNcMark, validateNcDraft, validateNcItems } from './ai/nc'
+export type { NcMarkResult, NcMarkJudgement, GenerateNcOptions, NcPromptSource } from './ai/nc'
 export type {
   DerivationMapDraft, DerivationMapResult, GenerateDerivationMapOptions } from './ai/derivation-map'
 

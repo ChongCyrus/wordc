@@ -10,6 +10,10 @@ export interface NcPreviewItem {
   meaningId: string
   pos?: string
   cn: string
+  /** 0.23.1：AI 给的判定理由（便于核对为什么标/不标） */
+  reason?: string
+  /** 0.23.1：AI 构造的例句（可选） */
+  exampleSentence?: string
 }
 
 export function NcMarkPreviewDialog({
@@ -79,6 +83,10 @@ export function NcMarkPreviewDialog({
                   {item.pos ? `[${item.pos}] ` : ''}
                   {item.cn}
                 </span>
+                {item.reason ? <span className="mm-row-sub">理由：{item.reason}</span> : null}
+                {item.exampleSentence ? (
+                  <span className="mm-row-sub">例句：{item.exampleSentence}</span>
+                ) : null}
               </span>
               <input
                 type="checkbox"

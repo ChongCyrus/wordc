@@ -252,6 +252,84 @@ export default function StudyPage() {
   const [ncPreviewSelected, setNcPreviewSelected] = useState<string[]>([])
   const [ncMarkBusy, setNcMarkBusy] = useState(false)
   const [ncMarkError, setNcMarkError] = useState<string | null>(null)
+
+  /**
+   * 0.23.0/0.23.1：一键标 nc（注释面按钮 + 生成式记忆阶段 3 共用）。
+   * - 前提：引申图已生成（无图直接提示，不发请求）；
+   * - 候选默认排除「不常考」；
+   * - AI 返回逐条明细 → 预览弹窗（带理由）→ 用户确认后并集写回。
+   */
+  const runNcMark = async () => {
+    const current = session
+    if (!current) return
+    const wordId = current.word.wordId
+    const root = ncRootSourceOf(derivationContents[wordId])
+    if (!root) {
+      showToast('该词还没有引申图：请先生成或编辑保存引申图')
+      return
+    }
+    setNcMarkBusy(true)
+    setNcMarkError(null)
+    try {
+      const config = await loadAiConfig()
+      if (!config.apiKey) throw Object.assign(new Error('未配置 AI Key'), { code: 'AI_NO_KEY' })
+      const candidates = ncCandidateMeanings(
+        { meanings: current.word.meanings, rareMeaningIds },
+        { excludeRare: appSettings?.['derivation.excludeRareMeanings'] !== false },
+      )
+      if (candidates.length === 0) {
+        showToast('没有可判定的含义')
+        return
+      }
+      const result = await generateNcMark(
+        {
+          word: current.word.headword,
+          rootLabel: root.rootLabel,
+          ...(root.firstParagraph ? { rootFirstParagraph: root.firstParagraph } : {}),
+          ...(root.text ? { rootText: root.text } : {}),
+          meanings: candidates,
+        },
+        config,
+      )
+      // 逐条理由按含义 id 索引，供预览展示「为什么标/不标」
+      const judgementByIndex = new Map(result.judgements.map((item) => [item.index, item]))
+      const ids = ncMeaningIdsFromIndexes(current.word.meanings, result.ncMeaningIndexes).filter(
+        (id) => !ncMeaningIds.includes(id),
+      )
+      if (ids.length === 0) {
+        const why = result.judgements
+          .slice(0, 3)
+          .map((item) => `${item.index}:${item.reason ?? '非 nc'}`)
+          .join('；')
+        showToast(why ? `AI 认为没有需要标记为 nc（${why}）` : 'AI 认为没有需要标记为 nc 的含义')
+        return
+      }
+      setNcPreviewItems(
+        current.word.meanings
+          .filter((meaning) => ids.includes(meaning.meaningId))
+          .map((meaning) => {
+            const index = current.word.meanings.findIndex((item) => item.meaningId === meaning.meaningId) + 1
+            const judgement = judgementByIndex.get(index)
+            return {
+              meaningId: meaning.meaningId,
+              ...(meaning.pos ? { pos: meaning.pos } : {}),
+              cn: meaning.cn,
+              ...(judgement?.reason ? { reason: judgement.reason } : {}),
+              ...(judgement?.exampleSentence ? { exampleSentence: judgement.exampleSentence } : {}),
+            }
+          }),
+      )
+      setNcPreviewSelected(ids)
+      setNcPreviewOpen(true)
+    } catch (error) {
+      const code = (error as { code?: string })?.code
+      const message = aiErrorMessage(code, 'AI 标 nc 失败')
+      setNcMarkError(message)
+      showToast(message)
+    } finally {
+      setNcMarkBusy(false)
+    }
+  }
   const [rarePreviewOpen, setRarePreviewOpen] = useState(false)
   const [rarePreviewItems, setRarePreviewItems] = useState<
     Array<{ meaningId: string; pos?: string; cn: string }>
@@ -1096,71 +1174,7 @@ export default function StudyPage() {
                 ? '该词还没有引申图：请先在右页「生成元 → 含义」里 AI 生成或编辑保存'
                 : null
             }
-            onAiMarkNc={
-              session
-                ? () => {
-                    const wordId = session.word.wordId
-                    const root = ncRootSourceOf(derivationContents[wordId])
-                    // 无引申图时按钮已置灰（ncUnavailableReason），这里再兜一层防御
-                    if (!root) return
-                    void (async () => {
-                      setNcMarkBusy(true)
-                      setNcMarkError(null)
-                      try {
-                        const config = await loadAiConfig()
-                        if (!config.apiKey) {
-                          throw Object.assign(new Error('未配置 AI Key'), { code: 'AI_NO_KEY' })
-                        }
-                        // 候选含义默认排除「不常考」（与引申图 AI 设置同口径）
-                        const candidates = ncCandidateMeanings(
-                          { meanings: session.word.meanings, rareMeaningIds },
-                          { excludeRare: appSettings?.['derivation.excludeRareMeanings'] !== false },
-                        )
-                        if (candidates.length === 0) {
-                          showToast('没有可判定的含义')
-                          return
-                        }
-                        const result = await generateNcMark(
-                          {
-                            word: session.word.headword,
-                            rootLabel: root.rootLabel,
-                            ...(root.firstParagraph ? { rootFirstParagraph: root.firstParagraph } : {}),
-                            ...(root.text ? { rootText: root.text } : {}),
-                            meanings: candidates,
-                          },
-                          config,
-                        )
-                        const ids = ncMeaningIdsFromIndexes(
-                          session.word.meanings,
-                          result.ncMeaningIndexes,
-                        ).filter((id) => !ncMeaningIds.includes(id))
-                        if (ids.length === 0) {
-                          showToast('AI 认为没有需要标记为 nc 的含义')
-                          return
-                        }
-                        setNcPreviewItems(
-                          session.word.meanings
-                            .filter((meaning) => ids.includes(meaning.meaningId))
-                            .map((meaning) => ({
-                              meaningId: meaning.meaningId,
-                              ...(meaning.pos ? { pos: meaning.pos } : {}),
-                              cn: meaning.cn,
-                            })),
-                        )
-                        setNcPreviewSelected(ids)
-                        setNcPreviewOpen(true)
-                      } catch (error) {
-                        const code = (error as { code?: string })?.code
-                        const message = aiErrorMessage(code, 'AI 标 nc 失败')
-                        setNcMarkError(message)
-                        showToast(message)
-                      } finally {
-                        setNcMarkBusy(false)
-                      }
-                    })()
-                  }
-                : undefined
-            }
+            onAiMarkNc={session ? () => void runNcMark() : undefined}
             onAiMarkRare={() => {
               if (!session) return
               void (async () => {
@@ -1835,6 +1849,13 @@ export default function StudyPage() {
             })()
           }
           onClose={() => setGenerativeOpen(false)}
+          onAiMarkNc={() => void runNcMark()}
+          ncMarkBusy={ncMarkBusy}
+          ncUnavailableReason={
+            session && !ncRootSourceOf(derivationContents[session.word.wordId])
+              ? '该词还没有引申图：请先在右页「生成元 → 含义」里 AI 生成或编辑保存'
+              : null
+          }
           onSaveNc={(ids) => {
             void (async () => {
               try {

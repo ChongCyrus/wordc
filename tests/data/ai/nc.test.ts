@@ -7,7 +7,7 @@ import {
   ncRootSourceOf,
 } from '../../../src/data/nc'
 import { generateNcMark, validateNcDraft } from '../../../src/data/ai/nc'
-import { PROMPT_VERSION_NC, buildNcSystemPrompt, buildNcUserPrompt } from '../../../src/data/ai/prompts'
+import { PROMPT_VERSION_NC, NC_DEFINITION_TEXT, buildNcSystemPrompt, buildNcUserPrompt } from '../../../src/data/ai/prompts'
 import type { AiConfig } from '../../../src/data/ai/types'
 import type { LlmProvider } from '../../../src/data/ai/provider'
 
@@ -117,7 +117,21 @@ describe('0.23.0 · generateNcMark', () => {
     ],
   }
 
-  it('成功：解析 ncMeaningIndexes，prompt 含生成元与候选含义', async () => {
+  it('成功（v1.1 items）：解析逐条明细并给出理由', async () => {
+    const provider = providerReturning(JSON.stringify({
+      items: [
+        { index: 1, nc: false, reason: '由 coupon/from 可收窄', exampleSentence: 'detach a coupon from the magazine' },
+        { index: 3, nc: true, reason: '只凭分开推不出派遣', exampleSentence: 'detach a unit to the front' },
+      ],
+    }))
+    const result1 = await generateNcMark(SOURCE, CFG, { provider })
+    expect(result1.ncMeaningIndexes).toEqual([3])
+    expect(result1.judgements).toHaveLength(2)
+    expect(result1.judgements[1]).toMatchObject({ index: 3, nc: true })
+    expect(result1.judgements[1]!.reason).toContain('派遣')
+  })
+
+  it('兼容旧格式 ncMeaningIndexes（v1.0 回退）', async () => {
     const provider = providerReturning(JSON.stringify({ ncMeaningIndexes: [3] }))
     const result = await generateNcMark(SOURCE, CFG, { provider })
     expect(result.ncMeaningIndexes).toEqual([3])
@@ -153,8 +167,12 @@ describe('0.23.0 · prompt 文案', () => {
     expect(system).toContain('物理分开（撕下）')
     expect(system).toContain('be detached from the world')
     expect(system).toContain('detach a unit to the front')
-    expect(system).toContain('宁少勿滥')
-    expect(system).toContain('ncMeaningIndexes')
+    expect(system).toContain('默认倾向标 nc')
+    expect(system).toContain('逐条执行')
+    expect(system).toContain('反例')
+    expect(system).toContain(NC_DEFINITION_TEXT)
+    expect(system).toContain('"items"')
+    expect(system).toContain('exampleSentence')
   })
 
   it('user prompt 含 word/生成元/候选含义', () => {
