@@ -186,3 +186,26 @@ describe('0.23.3 · 生成式记忆阶段 1 显示 nc', () => {
     expect(html).not.toContain('generative-nc-list')
   })
 })
+
+describe('0.23.7 · 换词清理流程日志', () => {
+  it('换词 effect 清空 pipelineSteps / nc 预览 / rare 预览 / 生成式状态', () => {
+    const page = src('ui/study/StudyPage.tsx')
+    // 换词时（panelWordIdRef 变化）必须清掉这些，否则日志挂到下一个词上
+    const block = page.slice(page.indexOf('if (panelWordIdRef.current !== currentWordId)'))
+    const head = block.slice(0, 1400)
+    expect(head).toContain('setPipelineSteps([])')
+    expect(head).toContain('setNcPreviewOpen(false)')
+    expect(head).toContain('setNcPreviewItems([])')
+    expect(head).toContain('setNcMarkError(null)')
+    expect(head).toContain('setRarePreviewOpen(false)')
+    expect(head).toContain('setRareAiError(null)')
+    expect(head).toContain('setGenerativeSaveStatus(null)')
+  })
+
+  it('流程运行中切词：结果只写回发起时的词（onStep / finally 都判词）', () => {
+    const page = src('ui/study/StudyPage.tsx')
+    expect(page).toContain('const stillSameWord = () => panelWordIdRef.current === wordId')
+    expect(page).toContain('if (!stillSameWord()) return')
+    expect(page).toContain('if (!stillSameWord()) setPipelineSteps([])')
+  })
+})

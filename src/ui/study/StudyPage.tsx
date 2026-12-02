@@ -408,6 +408,21 @@ export default function StudyPage() {
       setDerivationPanelOpen(false)
       setDerivationPanelFullscreen(false)
       setDerivationViewerOpen(false)
+      // 0.23.7：换词要清掉上一个词的「一键完整流程」日志 / nc 预览 / 各类 AI 错误与提示，
+      // 否则会一直挂在新词的注释面上，直到退出学习重进。
+      setPipelineSteps([])
+      setNcPreviewOpen(false)
+      setNcPreviewItems([])
+      setNcPreviewSelected([])
+      setNcMarkError(null)
+      setRarePreviewOpen(false)
+      setRarePreviewItems([])
+      setRarePreviewSelected([])
+      setRareCorePreviewItems([])
+      setRareCorePreviewSelected([])
+      setRareAiError(null)
+      setGenerativeSaveStatus(null)
+      setGenerativeDerivationStatus(null)
     }
   }, [currentWordId])
 
@@ -1028,6 +1043,8 @@ export default function StudyPage() {
     setPipelineBusy(true)
     setPipelineSteps([])
     generatedRootRef.current = null
+    // 0.23.7：流程跑完前用户可能已切到下一个词 —— 只把结果写回发起时的那个词
+    const stillSameWord = () => panelWordIdRef.current === wordId
     try {
       const config = await loadAiConfig()
       if (!config.apiKey) {
@@ -1144,7 +1161,10 @@ export default function StudyPage() {
           }
           return runNcMark(root)
         },
-        onStep: (step: NcPipelineStepResult) => setPipelineSteps((prev) => [...prev, step]),
+        onStep: (step: NcPipelineStepResult) => {
+          if (!stillSameWord()) return
+          setPipelineSteps((prev) => [...prev, step])
+        },
       })
       showToast(ncPipelineSummary(result))
     } catch (error) {
@@ -1152,6 +1172,7 @@ export default function StudyPage() {
       showToast(aiErrorMessage(code, '一键完整流程失败'))
     } finally {
       setPipelineBusy(false)
+      if (!stillSameWord()) setPipelineSteps([])
     }
   }
 
