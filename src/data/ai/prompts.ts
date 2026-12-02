@@ -632,7 +632,7 @@ export function buildDerivationMapUserPrompt(source: DerivationMapSource): strin
 // ============ 0.23.0：一键标 nc（依据生成元是否能在真实例句里被推断出具体含义） ============
 
 /** 0.23.1：v1.0 过于「宁少勿滥」导致漏标，改为「先构造真实例句再判定 + 拿不准倾向标」 */
-export const PROMPT_VERSION_NC = 'v1.1-nc'
+export const PROMPT_VERSION_NC = 'v1.2-nc'
 
 /** 用户给定的 nc 定义原文（勿改字；改需同步 README/使用说明） */
 export const NC_DEFINITION_TEXT =
@@ -702,6 +702,9 @@ export function buildNcSystemPrompt(): string {
     '3) 拿不准时：判 nc，并在 reason 里写清卡点（例如「只凭 running 无法区分跑步/经营/抽丝」）。',
     '4) 若某 c 明显不是该词的正确含义（词库错误、挂错短语/派生词），也判 nc。',
     '5) 候选里若只有 1 个含义，也要按上述流程走一遍再判。',
+    '6) **只凭生成元判定**：如果输入里额外给了「引申图推导段落/逻辑」（把 X 导向 Y → 某含义），',
+    '   那只说明作者写得出推导，**不能**当作「读者看例句就能推出来」的证据；',
+    '   判断依据始终是：真实例句里有没有足够的语境线索。不要因为作者写了推导就判非 nc。',
     '',
     '【输出】只输出严格 JSON（不要 Markdown/代码块/解释）：',
     '{"items":[{"index":number,"nc":boolean,"reason":"string","exampleSentence":"string"}]}',
@@ -714,10 +717,19 @@ export function buildNcSystemPrompt(): string {
 export function buildNcUserPrompt(source: NcPromptSource): string {
   return [
     `word = ${source.word}`,
-    '以下「生成元」与「引申图文字」**来自用户已有的引申图数据，必须原样使用**，不要自行改写、替换或另造核心义：',
+    '以下「生成元」来自用户已有的引申图数据，**必须原样使用**，不要自行改写、替换或另造核心义：',
     `生成元（本义/核心义）= ${source.rootLabel}`,
-    ...(source.rootFirstParagraph ? [`引申图第一段原文 = ${source.rootFirstParagraph}`] : []),
-    ...(source.rootText ? [`引申图文字全文 =\n${source.rootText}`] : []),
+    ...(source.rootFirstParagraph ? [`生成元原文 = ${source.rootFirstParagraph}`] : []),
+    ...(source.rootText
+      ? [
+          '',
+          '（可选参考）用户引申图里的推导段落与逻辑总结（**仅供理解词义结构，不得当作「读者能从例句推断」的证据**）：',
+          source.rootText,
+        ]
+      : [
+          '',
+          '（本次**不提供**引申图的推导段落/逻辑总结。请只按「生成元 + 真实例句语境」判断，不要假设作者已写过推导。）',
+        ]),
     '',
     '候选含义 c（index 是原始序号，必须原样使用；请对每一条按判定流程逐条判断）：',
     JSON.stringify(source.meanings.map((meaning) => ({ index: meaning.index, cn: meaning.cn, ...(meaning.pos ? { pos: meaning.pos } : {}) }))),

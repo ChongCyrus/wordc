@@ -596,6 +596,17 @@ export default function SettingsPage() {
       <SectionBand title="引申图 AI" />
       <div className="mm-list">
         <SettingRow
+          label="一键标 nc 时也发推导段落"
+          hint="关（默认）：只发「本义/核心义」那一段，避免 AI 看到现成推导就判「能推断」而漏标；开：连同各「• …→含义」与「逻辑：…」一起发"
+          control={
+            <Switch
+              label="一键标 nc 时也发引申图的推导段落与逻辑"
+              checked={s['derivation.ncSendDerivationDetail'] === true}
+              onChange={(checked) => void patch({ 'derivation.ncSendDerivationDetail': checked })}
+            />
+          }
+        />
+        <SettingRow
           label="生成时排除不常考含义"
           hint="开：AI 生成引申图时只发常考含义（被标记为不常考的 c 不参与）；关：全部含义都发给 AI"
           control={

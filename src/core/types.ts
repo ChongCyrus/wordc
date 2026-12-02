@@ -442,6 +442,11 @@ export type SettingsMap = {
    * 只影响发给模型的含义集合，不改 word.rareMeaningIds；返回的 meaningIndexes 仍按原始序号校验。
    */
   'derivation.excludeRareMeanings': boolean
+  /**
+   * 0.23.2：一键标 nc 时是否把引申图的推导段落（各「• … → 含义」与「逻辑：…」）一起发给 AI。
+   * 默认 **false**：只发「生成元/本义核心义」，避免模型看到现成推导后判「能推断」导致漏标。
+   */
+  'derivation.ncSendDerivationDetail': boolean
   /** task-187：右页滑动手势灵敏度（默认 1=1:1；0.2–3.0，步长 0.1） */
   'derivation.swipeSensitivity': number
   // —— 记忆 w-c ——

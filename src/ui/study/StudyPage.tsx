@@ -263,7 +263,10 @@ export default function StudyPage() {
     const current = session
     if (!current) return
     const wordId = current.word.wordId
-    const root = ncRootSourceOf(derivationContents[wordId])
+    // 0.23.2：默认只取「生成元/本义核心义」那一段；是否连推导段落+逻辑一起发由设置控制
+    const root = ncRootSourceOf(derivationContents[wordId], {
+      includeDerivationDetail: appSettings?.['derivation.ncSendDerivationDetail'] === true,
+    })
     if (!root) {
       showToast('该词还没有引申图：请先生成或编辑保存引申图')
       return

@@ -84,6 +84,8 @@ export const SETTINGS_DEFAULTS: AppSettings = {
   'derivation.markdown': true,
   // 0.22.0：AI 生成引申图默认不把「不常考」含义发给模型（默认开）
   'derivation.excludeRareMeanings': true,
+  // 0.23.2：一键标 nc 默认**只发**生成元那一段（不发推导段落/逻辑），避免看到现成推导而漏标
+  'derivation.ncSendDerivationDetail': false,
   // task-187：右页滑动手势灵敏度（1=1:1；0.2–3.0）
   'derivation.swipeSensitivity': 1,
   'memory.totalRepeats': 3,
@@ -208,6 +210,7 @@ const RULES: Record<SettingKey, Rule> = {
   'board.showMeaningPhrases': { kind: 'boolean' },
   'derivation.markdown': { kind: 'boolean' },
   'derivation.excludeRareMeanings': { kind: 'boolean' },
+  'derivation.ncSendDerivationDetail': { kind: 'boolean' },
   'derivation.swipeSensitivity': { kind: 'number', min: 0.2, max: 3, step: 0.1 },
   'memory.totalRepeats': { kind: 'number', min: 1, max: 10, step: 1 },
   'memory.weightedMin': { kind: 'number', min: 1, max: 10, step: 1 },

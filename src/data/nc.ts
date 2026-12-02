@@ -41,30 +41,65 @@ export const clearNc = clearNcMeaningIds
 /** 生成元的文字表述（优先 rootLabel；否则取引申图文字里的「本义/核心义」行） */
 export interface NcRootSource {
   rootLabel: string
-  /** 引申图文字原文（可为空） */
+  /** 引申图文字全文（仅在「连推导段落一起发」时才有值） */
   text?: string
   /** 第一段「本义/核心义」原文（可为空） */
   firstParagraph?: string
+  /** 引申图里的「逻辑：…」行（仅在需要单独展示/审计时有值；默认不外发） */
+  logicLine?: string
 }
 
-/** 从引申图内容提取「本义/核心义」；没有则返回 null（= 不具备一键标 nc 的前提） */
-export function ncRootSourceOf(
+/** 判断一行是不是「生成元/本义核心义」行 */
+function isRootLine(line: string): boolean {
+  return /^(?:[-*]\s*)?(本义|核心义)/.test(line) || /(本义|核心义)[：:]/.test(line)
+}
+
+/** 判断一行是不是「逻辑：…」总结行 */
+function isLogicLine(line: string): boolean {
+  return /^(?:[-*]\s*)?(逻辑|归纳|小结)[：:]/.test(line)
+}
+
+/**
+ * 0.23.2：只取「生成元/本义核心义」那一段（**默认不外发**推导段落）。
+ *
+ * nc 判定要的是「只给生成元 + 真实例句，读者能否收窄」；
+ * 若把引申图里的「把话导向听众 → 演讲/致辞」这种现成推导一起发给模型，
+ * 模型看到作者已经写好推导，就会倾向于判「能推断 → 非 nc」，导致大面积漏标。
+ */
+export function ncRootLineOnlyOf(
   map: { rootLabel?: string; text?: string; mermaid?: string } | null | undefined,
 ): NcRootSource | null {
   if (!map) return null
   const text = String(map.text ?? '').trim()
   const lines = text ? text.replace(/\r\n?/g, '\n').split('\n').map((line) => line.trim()).filter(Boolean) : []
-  const firstParagraph =
-    lines.find((line) => /^(?:[-*]\s*)?(本义|核心义)/.test(line)) ??
-    lines.find((line) => /(本义|核心义)[：:]/.test(line)) ??
-    ''
+  const rootLine = lines.find(isRootLine) ?? ''
+  const logicLine = lines.find(isLogicLine) ?? ''
   const rootLabel = String(map.rootLabel ?? '').trim()
-  if (!rootLabel && !firstParagraph) return null
+  const clean = (line: string) => line.replace(/^[-*]\s*/, '').replace(/^>\s*/, '')
+  if (!rootLabel && !rootLine) return null
   return {
-    rootLabel: rootLabel || firstParagraph.replace(/^[-*]\s*/, '').replace(/^>\s*/, ''),
-    ...(text ? { text } : {}),
-    ...(firstParagraph ? { firstParagraph: firstParagraph.replace(/^[-*]\s*/, '').replace(/^>\s*/, '') } : {}),
+    rootLabel: rootLabel || clean(rootLine),
+    ...(rootLine ? { firstParagraph: clean(rootLine) } : {}),
+    ...(logicLine ? { logicLine: clean(logicLine) } : {}),
   }
+}
+
+/**
+ * 从引申图内容提取「本义/核心义」；没有则返回 null（= 不具备一键标 nc 的前提）。
+ *
+ * `includeDerivationDetail=true` 时额外带上整篇文字（含推导段落 + 逻辑），
+ * 由设置 `derivation.ncSendDerivationDetail` 控制，默认 **false**（只发生成元那一段）。
+ */
+export function ncRootSourceOf(
+  map: { rootLabel?: string; text?: string; mermaid?: string } | null | undefined,
+  options: { includeDerivationDetail?: boolean } = {},
+): NcRootSource | null {
+  const basic = ncRootLineOnlyOf(map)
+  if (!basic) return null
+  if (options.includeDerivationDetail !== true) return basic
+  const text = String(map?.text ?? '').trim()
+  if (!text) return basic
+  return { ...basic, text }
 }
 
 export interface NcCandidateMeaning {

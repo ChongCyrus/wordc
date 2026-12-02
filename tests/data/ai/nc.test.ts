@@ -45,6 +45,25 @@ describe('0.23.0 · ncRootSourceOf（前提：已有引申图）', () => {
     expect(fromText?.firstParagraph).toContain('本义/核心义')
   })
 
+  it('0.23.2 默认**不**外发推导段落：text 为空、logicLine 单独留存', () => {
+    const map = {
+      rootLabel: '导向',
+      text: '本义/核心义：ad-（向）+ dress（导向）→ 导向某处\n- 把话导向听众 → 演讲、致辞\n逻辑：核心导向，落到位置/言语/称呼。',
+    }
+    const root = ncRootSourceOf(map)
+    expect(root?.rootLabel).toBe('导向')
+    expect(root?.firstParagraph).toContain('本义/核心义')
+    // 关键：默认不带整篇推导
+    expect(root?.text).toBeUndefined()
+    expect(root?.logicLine).toContain('逻辑：')
+  })
+
+  it('0.23.2 设置开启后才带整篇文字（includeDerivationDetail）', () => {
+    const map = { rootLabel: '导向', text: '本义/核心义：ad- → 导向\n- 把话导向听众 → 演讲\n逻辑：核心导向。' }
+    const root = ncRootSourceOf(map, { includeDerivationDetail: true })
+    expect(root?.text).toContain('把话导向听众')
+  })
+
   it('引申图缺失/无任何生成元 → null（不具备一键标 nc 前提）', () => {
     expect(ncRootSourceOf(null)).toBeNull()
     expect(ncRootSourceOf(undefined)).toBeNull()
@@ -168,6 +187,7 @@ describe('0.23.0 · prompt 文案', () => {
     expect(system).toContain('be detached from the world')
     expect(system).toContain('detach a unit to the front')
     expect(system).toContain('默认倾向标 nc')
+    expect(system).toContain('不能**当作「读者看例句就能推出来」的证据')
     expect(system).toContain('逐条执行')
     expect(system).toContain('反例')
     expect(system).toContain(NC_DEFINITION_TEXT)

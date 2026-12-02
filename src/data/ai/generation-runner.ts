@@ -92,7 +92,15 @@ async function buildSource(
     try {
       const word = await getDb().words.get(target.wordId)
       const { ncRootSourceOf } = await import('../nc')
-      const root = ncRootSourceOf(word?.derivationMap)
+      // 0.23.2：默认只发「生成元」那一段；是否连推导段落一起发由设置控制
+      let includeDetail = false
+      try {
+        const { getSettings } = await import('../settings.repo')
+        includeDetail = (await getSettings())['derivation.ncSendDerivationDetail'] === true
+      } catch {
+        includeDetail = false
+      }
+      const root = ncRootSourceOf(word?.derivationMap, { includeDerivationDetail: includeDetail })
       if (root) {
         context.rootLabel = root.rootLabel
         if (root.firstParagraph) context.rootFirstParagraph = root.firstParagraph
