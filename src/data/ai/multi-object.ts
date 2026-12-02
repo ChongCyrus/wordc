@@ -17,6 +17,7 @@ export type MultiObjectKind =
   | 'semantics'
   | 'meaning-mnemonic'
   | 'rare-meanings'
+  | 'nc'
 
 export interface MultiObjectSource {
   wordId: string
@@ -57,6 +58,7 @@ const KIND_GUIDE: Record<MultiObjectKind, string> = {
   semantics: '返回 {wordId, coreSenses:[{index,label,note?,confidence}], meaningMap:[{meaningIndex,coreSenseIndex}]}',
   'meaning-mnemonic': '返回 {wordId, mnemonics:[{type,text}]}（含义级助记）',
   'rare-meanings': '返回 {wordId, rareMeaningIndexes:[number], rareCoreSenseIndexes?:[number]}',
+  nc: '返回 {wordId, ncMeaningIndexes:[number]}；index 必须是输入候选含义的序号（不能据生成元+例句语境推断出具体含义的才标）',
 }
 
 export function clampMultiObjectSize(value: unknown, fallback = MULTI_OBJECT_DEFAULT_SIZE): number {

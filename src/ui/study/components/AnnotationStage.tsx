@@ -28,6 +28,15 @@ export interface AnnotationStageProps {
   onToggleRareMeaning?: (meaningId: string) => void
   /** A：当前词 AI 标记不常考 */
   onAiMarkRare?: () => void
+  /**
+   * 0.23.0：一键标 nc（要求已有引申图；没有时传 undefined 不显示按钮，
+   * 传 'disabled' 显示但置灰并给出提示）。
+   */
+  onAiMarkNc?: (() => void) | null
+  /** 一键标 nc 不可用原因（有值时按钮置灰 + title） */
+  ncUnavailableReason?: string | null
+  /** 一键标 nc 进行中 */
+  ncMarkBusy?: boolean
   /** 0.3.69：本义不常考标记 */
   rareCoreSenseIndexes?: number[]
   rareCoreSenseStale?: Array<{ coreSenseIndex: number; label: string; updatedAt: number }>
@@ -101,6 +110,9 @@ export function AnnotationStage({
   rareMeaningIds = [],
   onToggleRareMeaning,
   onAiMarkRare,
+  onAiMarkNc,
+  ncUnavailableReason,
+  ncMarkBusy = false,
   rareCoreSenseIndexes = [],
   rareCoreSenseStale = [],
   hideRareBlocks = false,
@@ -238,11 +250,23 @@ export function AnnotationStage({
         </div>
       ) : null}
 
-      {onAiMarkRare || onOpenSenseMnemonicPanel ? (
+      {onAiMarkRare || onAiMarkNc || onOpenSenseMnemonicPanel ? (
         <div className="annotation-ai-rare">
           {onAiMarkRare ? (
             <button type="button" className="mm-btn mm-btn--sm" onClick={onAiMarkRare}>
               AI 标记不常考
+            </button>
+          ) : null}
+          {onAiMarkNc ? (
+            <button
+              type="button"
+              className="mm-btn mm-btn--sm"
+              data-testid="annotation-mark-nc"
+              disabled={ncMarkBusy || Boolean(ncUnavailableReason)}
+              title={ncUnavailableReason ?? '把生成元代入例句，标出无法据语境推断出具体含义的 c'}
+              onClick={onAiMarkNc}
+            >
+              {ncMarkBusy ? '标 nc 中…' : '一键标 nc'}
             </button>
           ) : null}
           {onOpenSenseMnemonicPanel ? (

@@ -6,6 +6,7 @@ import { generateItems, validateGeneratedItems } from './generate'
 import { generateRootEtymology } from './root-etymology'
 import { generateDerivationMap, validateDerivationMapDraft } from './derivation-map'
 import { generateRareMeanings, validateRareMeaningsDraft, validateRareCoreSenseDraft } from './rare-meanings'
+import { generateNcMark, validateNcDraft } from './nc'
 import { validateSemanticsV4Items } from './semantics'
 import { estimateCost } from './cost'
 import { generateCoreSenseExamples } from './core-sense-content'
@@ -36,6 +37,7 @@ export type MultiObjectAdapterKind =
   | 'core-sense'
   | 'overview'
   | 'meaning-mnemonic'
+  | 'nc'
 
 export interface MultiObjectAdapterDeps {
   provider?: LlmProvider
@@ -47,6 +49,11 @@ export interface MultiObjectAdapterDeps {
 export interface MultiObjectAdapter {
   validateItem: (raw: unknown, source: MultiObjectSource) => unknown
   fallbackSingle: (source: MultiObjectSource, signal: AbortSignal, deps: MultiObjectAdapterDeps) => Promise<unknown>
+  /**
+   * 0.23.0：个别「标记类」类型（nc）生成后需要立即写回本机字段。
+   * 返回写回结果描述（如写入条数），runner 只在成功时调用。
+   */
+  applyItem?: (source: MultiObjectSource, item: unknown) => Promise<void>
 }
 
 function targetOf(source: MultiObjectSource): GenerateTarget {
@@ -149,6 +156,51 @@ export const MULTI_OBJECT_ADAPTERS: Record<MultiObjectAdapterKind, MultiObjectAd
         },
       )
       return result
+    },
+  },
+  nc: {
+    validateItem: (raw, source) => {
+      const meanings = meaningsOf(source)
+      const maxIndex = meanings.reduce((max, meaning) => Math.max(max, meaning.index), 0)
+      const allowed = new Set(meanings.map((meaning) => meaning.index))
+      const ncMeaningIndexes = validateNcDraft(raw, maxIndex).filter((index) => allowed.has(index))
+      return { ncMeaningIndexes }
+    },
+    fallbackSingle: async (source, signal, deps) => {
+      const context = source.context ?? {}
+      const rootLabel = String(context.rootLabel ?? '').trim()
+      if (!rootLabel) throw new Error('缺少生成元（引申图未生成）')
+      const meanings = meaningsOf(source)
+      const result = await generateNcMark(
+        {
+          word: source.headword,
+          rootLabel,
+          ...(typeof context.rootFirstParagraph === 'string' && context.rootFirstParagraph.trim()
+            ? { rootFirstParagraph: context.rootFirstParagraph }
+            : {}),
+          ...(typeof context.rootText === 'string' && context.rootText.trim() ? { rootText: context.rootText } : {}),
+          meanings,
+        },
+        deps.config,
+        {
+          signal,
+          ...(deps.provider ? { provider: deps.provider } : {}),
+          ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
+        },
+      )
+      return { ncMeaningIndexes: result.ncMeaningIndexes }
+    },
+    applyItem: async (source, item) => {
+      const indexes = (item as { ncMeaningIndexes?: unknown })?.ncMeaningIndexes
+      if (!Array.isArray(indexes) || indexes.length === 0) return
+      const { getDb } = await import('../db')
+      const { appendNcMeaningIdsByIndexes, ncRootSourceOf } = await import('../nc')
+      const word = await getDb().words.get(source.wordId)
+      if (!word) return
+      // 前提：必须有引申图（否则这条 nc 判定没有依据，拒绝写回）
+      const root = ncRootSourceOf(word.derivationMap)
+      if (!root) throw new Error('该词还没有引申图，无法标 nc')
+      await appendNcMeaningIdsByIndexes(source.wordId, indexes as number[])
     },
   },
   'rare-meanings': {

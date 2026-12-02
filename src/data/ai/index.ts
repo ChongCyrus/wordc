@@ -284,3 +284,8 @@ export type {
   GenerateRootAffixTreeEtymologyOptions,
   GenerateRootAffixTreeEtymologyResult,
 } from './root-affix-tree-generate-runner'
+
+/* ---------- 0.23.0：一键标 nc（依据生成元 + 例句语境能否推断出具体含义） ---------- */
+export { generateNcMark, validateNcDraft } from './nc'
+export type { NcMarkResult, GenerateNcOptions, NcPromptSource } from './nc'
+export { PROMPT_VERSION_NC, buildNcSystemPrompt, buildNcUserPrompt } from './prompts'

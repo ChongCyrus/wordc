@@ -15,6 +15,7 @@ export type GenerationTargetKind =
   | 'root-etymology'
   | 'derivation'
   | 'rare-meanings'
+  | 'nc'
 
 export interface GenerationTargetItem {
   wordId: string
@@ -62,6 +63,7 @@ export const GENERATION_TARGET_KINDS: readonly GenerationTargetKind[] = [
   'root-etymology',
   'derivation',
   'rare-meanings',
+  'nc',
 ]
 
 const WORD_LEVEL = new Set<GenerationTargetKind>([
@@ -71,6 +73,7 @@ const WORD_LEVEL = new Set<GenerationTargetKind>([
   'root-etymology',
   'derivation',
   'rare-meanings',
+  'nc',
 ])
 
 function baseConfig(kind: GenerationTargetKind, extra?: Record<string, unknown>): Record<string, unknown> {

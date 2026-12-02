@@ -27,6 +27,7 @@ import {
   extractRootParagraph,
 } from './components/GenerativeMemoryStage'
 import { RootMnemonicDialog } from './components/RootMnemonicDialog'
+import { NcMarkPreviewDialog } from './components/NcMarkPreviewDialog'
 import { RareMeaningsPreviewDialog } from './components/RareMeaningsPreviewDialog'
 import { SenseMnemonicPanel } from './components/SenseMnemonicPanel'
 import { SenseMnemonicEditDialog } from './components/SenseMnemonicEditDialog'
@@ -67,6 +68,11 @@ import {
   parseDerivationJson,
   saveDerivationMap,
   setNcMeaningIds as saveNcMeaningIds,
+  applyNcMeaningIds,
+  ncCandidateMeanings,
+  ncMeaningIdsFromIndexes,
+  ncRootSourceOf,
+  generateNcMark,
   deleteWord,
   getWordsPage,
   buildRootAffixMappings,
@@ -238,6 +244,14 @@ export default function StudyPage() {
   const [rootMnemonicError, setRootMnemonicError] = useState<string | null>(null)
   const [rootMnemonicSaveStatus, setRootMnemonicSaveStatus] = useState<string | null>(null)
   const [rootMnemonicCandidates, setRootMnemonicCandidates] = useState<string[]>([])
+  // 0.23.0：一键标 nc（预览勾选后应用）
+  const [ncPreviewOpen, setNcPreviewOpen] = useState(false)
+  const [ncPreviewItems, setNcPreviewItems] = useState<
+    Array<{ meaningId: string; pos?: string; cn: string }>
+  >([])
+  const [ncPreviewSelected, setNcPreviewSelected] = useState<string[]>([])
+  const [ncMarkBusy, setNcMarkBusy] = useState(false)
+  const [ncMarkError, setNcMarkError] = useState<string | null>(null)
   const [rarePreviewOpen, setRarePreviewOpen] = useState(false)
   const [rarePreviewItems, setRarePreviewItems] = useState<
     Array<{ meaningId: string; pos?: string; cn: string }>
@@ -1076,6 +1090,77 @@ export default function StudyPage() {
                 senseMnemonics.find((item) => item.coreSenseIndex === coreSenseIndex)?.text ?? ''
               setSenseEditDialog({ coreSenseIndex, label, text })
             }}
+            ncMarkBusy={ncMarkBusy}
+            ncUnavailableReason={
+              session && !ncRootSourceOf(derivationContents[session.word.wordId])
+                ? '该词还没有引申图：请先在右页「生成元 → 含义」里 AI 生成或编辑保存'
+                : null
+            }
+            onAiMarkNc={
+              session
+                ? () => {
+                    const wordId = session.word.wordId
+                    const root = ncRootSourceOf(derivationContents[wordId])
+                    // 无引申图时按钮已置灰（ncUnavailableReason），这里再兜一层防御
+                    if (!root) return
+                    void (async () => {
+                      setNcMarkBusy(true)
+                      setNcMarkError(null)
+                      try {
+                        const config = await loadAiConfig()
+                        if (!config.apiKey) {
+                          throw Object.assign(new Error('未配置 AI Key'), { code: 'AI_NO_KEY' })
+                        }
+                        // 候选含义默认排除「不常考」（与引申图 AI 设置同口径）
+                        const candidates = ncCandidateMeanings(
+                          { meanings: session.word.meanings, rareMeaningIds },
+                          { excludeRare: appSettings?.['derivation.excludeRareMeanings'] !== false },
+                        )
+                        if (candidates.length === 0) {
+                          showToast('没有可判定的含义')
+                          return
+                        }
+                        const result = await generateNcMark(
+                          {
+                            word: session.word.headword,
+                            rootLabel: root.rootLabel,
+                            ...(root.firstParagraph ? { rootFirstParagraph: root.firstParagraph } : {}),
+                            ...(root.text ? { rootText: root.text } : {}),
+                            meanings: candidates,
+                          },
+                          config,
+                        )
+                        const ids = ncMeaningIdsFromIndexes(
+                          session.word.meanings,
+                          result.ncMeaningIndexes,
+                        ).filter((id) => !ncMeaningIds.includes(id))
+                        if (ids.length === 0) {
+                          showToast('AI 认为没有需要标记为 nc 的含义')
+                          return
+                        }
+                        setNcPreviewItems(
+                          session.word.meanings
+                            .filter((meaning) => ids.includes(meaning.meaningId))
+                            .map((meaning) => ({
+                              meaningId: meaning.meaningId,
+                              ...(meaning.pos ? { pos: meaning.pos } : {}),
+                              cn: meaning.cn,
+                            })),
+                        )
+                        setNcPreviewSelected(ids)
+                        setNcPreviewOpen(true)
+                      } catch (error) {
+                        const code = (error as { code?: string })?.code
+                        const message = aiErrorMessage(code, 'AI 标 nc 失败')
+                        setNcMarkError(message)
+                        showToast(message)
+                      } finally {
+                        setNcMarkBusy(false)
+                      }
+                    })()
+                  }
+                : undefined
+            }
             onAiMarkRare={() => {
               if (!session) return
               void (async () => {
@@ -1954,6 +2039,45 @@ export default function StudyPage() {
               .catch(() => undefined)
           }
         }}
+      />
+
+      <NcMarkPreviewDialog
+        open={ncPreviewOpen}
+        word={session?.word.headword ?? ''}
+        rootLabel={
+          session ? ncRootSourceOf(derivationContents[session.word.wordId])?.rootLabel : undefined
+        }
+        items={ncPreviewItems}
+        selected={ncPreviewSelected}
+        busy={ncMarkBusy}
+        error={ncMarkError}
+        onToggle={(meaningId) =>
+          setNcPreviewSelected((prev) =>
+            prev.includes(meaningId) ? prev.filter((id) => id !== meaningId) : [...prev, meaningId],
+          )
+        }
+        onApply={() => {
+          if (!session) return
+          void (async () => {
+            setNcMarkBusy(true)
+            setNcMarkError(null)
+            try {
+              // 与已有 nc 取并集（不覆盖手工标记）
+              const saved = await applyNcMeaningIds(session.word.wordId, ncPreviewSelected)
+              setNcMeaningIds(saved)
+              setNcPreviewOpen(false)
+              setNcPreviewSelected([])
+              await actions.reloadCurrentWord()
+              showToast('已标记 nc')
+            } catch (error) {
+              const message = error instanceof Error ? error.message : '保存 nc 失败'
+              setNcMarkError(message)
+            } finally {
+              setNcMarkBusy(false)
+            }
+          })()
+        }}
+        onClose={() => setNcPreviewOpen(false)}
       />
 
       <RareMeaningsPreviewDialog

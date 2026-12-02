@@ -688,10 +688,24 @@ export type {
   DerivationMap, DerivationMapInput, DerivationMeaningSource } from './derivation-map'
 
 export { generateDerivationMap, validateDerivationMapDraft } from './ai/derivation-map'
+export { generateNcMark, validateNcDraft } from './ai/nc'
+export type { NcMarkResult, GenerateNcOptions, NcPromptSource } from './ai/nc'
 export type {
   DerivationMapDraft, DerivationMapResult, GenerateDerivationMapOptions } from './ai/derivation-map'
 
-export { clearNc, clearNcMeaningIds, getNc, getNcMeaningIds, setNc, setNcMeaningIds } from './nc'
+export {
+  clearNc,
+  clearNcMeaningIds,
+  getNc,
+  getNcMeaningIds,
+  setNc,
+  setNcMeaningIds,
+  applyNcMeaningIds,
+  ncRootSourceOf,
+  ncCandidateMeanings,
+  ncMeaningIdsFromIndexes,
+} from './nc'
+export type { NcRootSource, NcCandidateMeaning } from './nc'
 export { findSubwordMeanings } from './subword'
 export type {
   SubwordMeaning } from './subword'

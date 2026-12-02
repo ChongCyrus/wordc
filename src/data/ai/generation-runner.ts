@@ -44,15 +44,21 @@ function targetKeyOf(kind: string, target: GenerationJobTarget): string {
   return `${kind}:${target.wordId}${suffix}`
 }
 
-async function buildSource(target: GenerationJobTarget, targetKey: string): Promise<MultiObjectSource> {
+async function buildSource(
+  target: GenerationJobTarget,
+  targetKey: string,
+  jobKind?: string,
+): Promise<MultiObjectSource> {
+  const kind = target.kind ?? jobKind
+
   const context: Record<string, unknown> = { ...(target.context ?? {}) }
   if (!Array.isArray(context.meanings) || !Array.isArray(context.coreSenses)) {
     try {
       const word = await getDb().words.get(target.wordId)
       if (word) {
         if (!Array.isArray(context.meanings)) {
-          // 0.22.0：引申图 AI 默认排除「不常考」含义（设置关闭时全量）
-          if (target.kind === 'derivation') {
+          // 0.22.0/0.23.0：引申图 AI / 一键标 nc 默认排除「不常考」含义（设置关闭时全量）
+          if (kind === 'derivation' || kind === 'nc') {
             let excludeRare = true
             try {
               const { getSettings } = await import('../settings.repo')
@@ -79,6 +85,21 @@ async function buildSource(target: GenerationJobTarget, targetKey: string): Prom
       }
     } catch {
       /* 缺上下文时由适配器兜底 */
+    }
+  }
+  // 0.23.0：nc 需要「生成元/引申图文字」；缺 context 时从 DB 补（无引申图的词由适配器报错）
+  if (kind === 'nc' && !(typeof context.rootLabel === 'string' && context.rootLabel.trim())) {
+    try {
+      const word = await getDb().words.get(target.wordId)
+      const { ncRootSourceOf } = await import('../nc')
+      const root = ncRootSourceOf(word?.derivationMap)
+      if (root) {
+        context.rootLabel = root.rootLabel
+        if (root.firstParagraph) context.rootFirstParagraph = root.firstParagraph
+        if (root.text) context.rootText = root.text
+      }
+    } catch {
+      /* 缺生成元 → 适配器抛错，记为该条失败 */
     }
   }
   return { wordId: target.wordId, headword: target.headword ?? target.wordId, targetKey, context }
@@ -128,7 +149,7 @@ export async function runGenerationJob(opts: RunGenerationJobOptions): Promise<R
     for (const target of kindTargets) {
       const key = targetKeyOf(kind, target)
       targetByKey.set(key, target)
-      sources.push(await buildSource(target, key))
+      sources.push(await buildSource(target, key, job.kind))
     }
     const chunks = chunkMultiObjectSources(sources, batchSize)
     let cursor = 0
@@ -175,6 +196,22 @@ export async function runGenerationJob(opts: RunGenerationJobOptions): Promise<R
             await appendGenerationJobFailed(job.id, { wordId: item.wordId, message: item.error, code: kind })
           } else if (!seen.has(targetKey)) {
             seen.add(targetKey)
+            // 0.23.0：标记类（nc）生成即写回；写失败记为失败但不影响其它条目
+            if (adapter.applyItem) {
+              try {
+                await adapter.applyItem(sources.find((entry) => entry.targetKey === targetKey) ?? {
+                  wordId: item.wordId,
+                  headword: target?.headword ?? item.wordId,
+                  targetKey,
+                }, item.payload)
+              } catch (error) {
+                await appendGenerationJobFailed(job.id, {
+                  wordId: item.wordId,
+                  message: error instanceof Error ? error.message : '写回失败',
+                  code: kind,
+                })
+              }
+            }
             await appendGenerationJobResult(job.id, {
               wordId: item.wordId,
               headword: target?.headword,

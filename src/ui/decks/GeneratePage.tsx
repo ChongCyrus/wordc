@@ -32,6 +32,7 @@ const GENERATE_TYPES: Array<{ kind: GenerationTargetKind; label: string }> = [
   { kind: 'root-etymology', label: '词根缀源' },
   { kind: 'derivation', label: '引申图' },
   { kind: 'rare-meanings', label: '不常考' },
+  { kind: 'nc', label: 'nc（一键标）' },
 ]
 
 /** 0.6.0：统一 AI 生成页（来源 seed/任务续跑 + 全类型选择 + 目标数） */

@@ -31,6 +31,8 @@ const KIND_LABEL: Record<string, string> = {
   semantics: '语义',
   'root-etymology': '词根词缀词源',
   'rare-meanings': '不常考',
+  nc: 'nc',
+  derivation: '引申图',
 }
 
 /** 0.4.0/task-283 B2：AI 生成任务中心（列表/续跑/命名/删除/清理） */

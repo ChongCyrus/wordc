@@ -629,6 +629,63 @@ export function buildDerivationMapUserPrompt(source: DerivationMapSource): strin
   ].join('\n')
 }
 
+// ============ 0.23.0：一键标 nc（依据生成元是否能在真实例句里被推断出具体含义） ============
+
+export const PROMPT_VERSION_NC = 'v1.0-nc'
+
+export interface NcPromptSource {
+  word: string
+  /** 可选：调用方用于回填，prompt 不使用 */
+  wordId?: string
+  /** 生成元 / 本义核心义（用户给定口径的核心输入） */
+  rootLabel: string
+  /** 引申图文字原文（可选，帮助模型理解这个生成元的完整表述） */
+  rootText?: string
+  /** 引申图第一段「本义/核心义」原文（可选） */
+  rootFirstParagraph?: string
+  /** 候选含义（index 为原始 1 起序号） */
+  meanings: Array<{ index: number; cn: string; pos?: string }>
+}
+
+/** 判定「nc（不能从生成元 + 例句语境推断出具体指代）」的含义 */
+export function buildNcSystemPrompt(): string {
+  return [
+    `你是考研英语词义编辑（prompt ${PROMPT_VERSION_NC}）。`,
+    '任务：给定一个单词 w、它的「生成元」（最共性本义/核心义），以及它的全部候选中文含义 c（index/cn/pos），',
+    '请找出其中属于 **nc** 的含义。',
+    '',
+    '【nc 的定义（严格照此判定）】',
+    '把「本义/核心义」（生成元）代入**大多数情形下的真实阅读理解例句（尤其考研）**中后，',
+    '**不能**根据相应例句环境（上下文语境、搭配、作用或修饰对象等）推断得到具体含义/指代的含义 c，就是 nc。',
+    '',
+    '反过来，**非 nc** = 可以根据具体例句语境、搭配、作用/修饰对象等语境信息推断得到具体含义。例如 detach：',
+    '- detach a coupon from the magazine → 由「from the magazine」「coupon」可推出「物理分开（撕下）」→ 非 nc',
+    '- be detached from the world → 由「from the world」「be detached」可推出「抽象分开（超然）」→ 非 nc',
+    '- detach a unit to the front → 由「to the front」「unit」可推出「定向分开（派遣）」→ 非 nc',
+    '即：生成元 + 例句里的语境线索能落到该含义 → 不标。',
+    '',
+    '【判定要求】',
+    '1) 宁少勿滥：只有**确实无法**由生成元 + 例句语境推断出的含义才标；能推出来的一律不标。',
+    '2) 不要因为「含义之间差异大」就标；要看的是「生成元 + 语境」能否推断。',
+    '3) 若某个 c 明显不是该词的正确含义（词库错误、挂错短语/派生词），可以标（它也无法推断）。',
+    '4) 只输出严格 JSON（不要 Markdown/代码块/解释）：{"ncMeaningIndexes":[number]}；',
+    '   index 必须来自输入的候选 c，不得编造；没有 nc 就输出空数组。',
+    '5) 若候选 c 为空，输出 {"ncMeaningIndexes":[]}。',
+  ].join('\n')
+}
+
+export function buildNcUserPrompt(source: NcPromptSource): string {
+  return [
+    `word = ${source.word}`,
+    `生成元（本义/核心义）= ${source.rootLabel}`,
+    ...(source.rootFirstParagraph ? [`生成元原文第一段 = ${source.rootFirstParagraph}`] : []),
+    ...(source.rootText ? [`引申图文字原文 =\n${source.rootText}`] : []),
+    '候选含义 c（index 从 1 起；只标其中属于 nc 的）：',
+    JSON.stringify(source.meanings.map((meaning) => ({ index: meaning.index, cn: meaning.cn, ...(meaning.pos ? { pos: meaning.pos } : {}) }))),
+    '请输出 {"ncMeaningIndexes":[number]}（没有就空数组；index 来自上面候选 c）。',
+  ].join('\n')
+}
+
 // ============ 0.3.61：w→生成元 映射助记 / 不常考含义标记 ============
 
 export const PROMPT_VERSION_ROOT_MNEMONIC = 'v1.0-root-mnemonic'
