@@ -2655,7 +2655,8 @@ pre.derivation-map-text .derivation-md-nc {
   font-weight: 700;
   vertical-align: baseline;
 }
-/* Mermaid 层：nc 节点描边 + 底色（mmd-nc-node 由 highlightNcNodesInSvg 挂载） */
+/* Mermaid 层：nc 节点描边 + 底色（mmd-nc-node 由 highlightNcNodesInSvg 挂载；
+ * 文字标记由 markMermaidSource 在源码层加「（nc）」，保证节点宽度够、不被裁切） */
 .derivation-mermaid .mmd-nc-node > rect,
 .derivation-mermaid .mmd-nc-node > circle,
 .derivation-mermaid .mmd-nc-node > ellipse,
@@ -2674,6 +2675,12 @@ pre.derivation-map-text .derivation-md-nc {
 }
 /* 兜底：节点形状在子 g 里时，给整个 node 加过滤高亮 */
 .derivation-mermaid g.mmd-nc-node { filter: drop-shadow(0 0 3px rgba(230, 180, 80, 0.85)); }
+/* nc 标记后文字可能略长：允许节点内文字换行，避免裁切 */
+.derivation-mermaid .mmd-nc-node .nodeLabel,
+.derivation-mermaid .mmd-nc-node .nodeLabel p {
+  white-space: normal !important;
+  word-break: break-word;
+}
 .derivation-mermaid-nc-note {
   margin: 4px 0 0;
   font-size: 12px;

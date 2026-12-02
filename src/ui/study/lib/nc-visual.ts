@@ -18,11 +18,14 @@
 const POS_PAREN_RE = /[（(［\[][ \t]*[a-zA-Z]{1,5}\.?[ \t]*[）)］\]]/g
 /** 方括号标签（`[nc]` 等） */
 const BRACKET_TAG_RE = /\[[^\]]{0,12}\]/g
+/** 全角括号标记（`（nc）`）与星号标记 */
+const NC_MARKER_RE = /[（(]\s*nc\s*[）)]|\*+$/gi
 
 /** 归一化：去词性括号/方括号标签、标点、空白，小写（保留含义文字本身） */
 export function normalizeNcLabel(raw: string): string {
   return String(raw ?? '')
     .replace(BRACKET_TAG_RE, '')
+    .replace(NC_MARKER_RE, '')
     .replace(POS_PAREN_RE, '')
     .replace(/[\s\u3000]+/g, '')
     .replace(/[，。、；：！？,.;:!?·…"'"'""''《》<>【】\[\]（）()\-—–_/\\|]+/g, '')
@@ -121,7 +124,12 @@ export function highlightNcNodesInSvg(
   const leaves = root.querySelectorAll('p, text, span.nodeLabel')
   for (const leaf of Array.from(leaves)) {
     // 文字可能已被 markMermaidSvgString 加了 `[nc] ` 前缀：去掉前缀再匹配，否则会漏标
-    const text = (leaf.textContent ?? '').trim().replace(/^\[nc\]\s*/i, '')
+    // 文字可能带 `[nc] ` 前缀或 `（nc）` 后缀：先剥掉再匹配，否则会漏标
+    const text = (leaf.textContent ?? '')
+      .trim()
+      .replace(/^\[nc\]\s*/i, '')
+      .replace(/（nc）$/i, '')
+      .trim()
     if (!text) continue
     if (!textMatchesNc(text, labels)) continue
     const node = leaf.closest('g.node') ?? leaf.closest('g') ?? leaf
@@ -137,4 +145,76 @@ export function markLineWithNc(line: string): string {
   const match = /^(\s*[-*]\s+|\s*\d+\.\s+)(.*)$/.exec(line)
   if (match) return `${match[1]}${NC_TEXT_PREFIX}${match[2]}`
   return `${NC_TEXT_PREFIX}${line}`
+}
+
+/**
+ * 0.23.5：**渲染前**在 Mermaid 源码里给 nc 标签加标记（`（nc）` 后缀）。
+ *
+ * 为什么必须在源码层加：Mermaid 的节点尺寸（foreignObject/rect 宽高）是渲染时按文字算好的。
+ * 如果等渲染完再往 SVG 里插文字，节点不会变宽 → 文字被 `overflow:hidden` 裁掉，
+ * 真机表现为「节点只剩 [nc]、含义文字消失」（0.23.4 的实际 bug）。
+ *
+ * 用全角括号 `（nc）` 而不是 `[nc]`：`[ ]`/`( )`/`{ }` 是 Mermaid 的形状语法，塞进去会改语义。
+ *
+ * 支持：mindmap 的纯文本行与 `id((…))`、flowchart/graph 的 `[ ]`、`( )`、`{ }` 形状。
+ */
+export const NC_MERMAID_MARKER = '（nc）'
+
+/** 从一行 mermaid 里取出「标签文字」（去形状包裹）；取不到返回 null */
+export function mermaidLineLabel(line: string): string | null {
+  const body = line.replace(/^\s+/, '').replace(/\s+$/, '')
+  if (!body) return null
+  // 跳过语法行/注释
+  if (/^(mindmap|graph|flowchart|classDef|class\s|style\s|linkStyle|%%|subgraph|end$)/i.test(body)) return null
+  const patterns = [
+    /^(.*?)\(\((.*)\)\)$/,
+    /^(.*?)\[\[(.*)\]\]$/,
+    /^(.*?)\[(.*)\]$/,
+    /^(.*?)\((.*)\)$/,
+    /^(.*?)\{(.*)\}$/,
+    /^(.*?)>(.*)\]$/,
+  ]
+  for (const pattern of patterns) {
+    const match = pattern.exec(body)
+    if (match) return (match[2] ?? '').trim() || null
+  }
+  // 纯文本行（mindmap 的普通节点）
+  return body
+}
+
+/** 给一行 mermaid 的标签加标记；未命中返回 null（表示不改这一行） */
+export function markMermaidLine(line: string, labels: readonly string[] | null | undefined): string | null {
+  const label = mermaidLineLabel(line)
+  if (!label) return null
+  if (label.includes(NC_MERMAID_MARKER.trim())) return null
+  if (!textMatchesNc(label, labels)) return null
+  const trimmedEnd = line.replace(/\s+$/, '')
+  // 有形状：插在闭合符号之前；纯文本行：直接追加
+  const shape = /^(.*?)(\(\(.*\)\)|\[\[.*\]\]|\[.*\]|\(.*\)|\{.*\}|>.*\])$/.exec(trimmedEnd)
+  if (shape) {
+    const head = shape[1] ?? ''
+    const wrapped = shape[2] ?? ''
+    const openLen = wrapped.startsWith('((') ? 2 : 1
+    const closeLen = wrapped.endsWith('))') ? 2 : 1
+    const inner = wrapped.slice(openLen, wrapped.length - closeLen)
+    return `${head}${wrapped.slice(0, openLen)}${inner}${NC_MERMAID_MARKER}${wrapped.slice(wrapped.length - closeLen)}`
+  }
+  return `${trimmedEnd}${NC_MERMAID_MARKER}`
+}
+
+/** 整段 mermaid 源码加 nc 标记；返回新源码与标记个数 */
+export function markMermaidSource(
+  source: string,
+  labels: readonly string[] | null | undefined,
+): { source: string; marked: number } {
+  const text = String(source ?? '')
+  if (!text || effectiveNcLabels(labels).length === 0) return { source: text, marked: 0 }
+  let marked = 0
+  const lines = text.split('\n').map((line) => {
+    const next = markMermaidLine(line, labels)
+    if (next == null) return line
+    marked += 1
+    return next
+  })
+  return { source: lines.join('\n'), marked }
 }

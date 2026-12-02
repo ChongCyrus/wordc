@@ -5,7 +5,12 @@ import { registerNativeBack } from '../lib/native-back'
 import { MarkdownText } from './DerivationMarkdown'
 import type { DerivationMapContent } from './types'
 import { MultilineTextarea } from '../../components/MultilineTextarea'
-import { annotateNcLines, highlightNcNodesInSvg, markMermaidSvgString, markLineWithNc } from '../lib/nc-visual'
+import {
+  annotateNcLines,
+  highlightNcNodesInSvg,
+  markLineWithNc,
+  markMermaidSource,
+} from '../lib/nc-visual'
 
 export interface DerivationPanelProps {
   open: boolean
@@ -99,8 +104,10 @@ export function MermaidPreview({
     let alive = true
     setSvg('')
     setError(null)
-    const code = source.trim()
-    if (!code) return
+    const raw = source.trim()
+    if (!raw) return
+    // 0.23.5：**渲染前**在源码里加 nc 标记（渲染后插文字会被 Mermaid 布局裁掉）
+    const code = markMermaidSource(raw, ncLabels).source
     void (async () => {
       try {
         const mod = (await import(/* @vite-ignore */ 'mermaid')) as {
@@ -118,12 +125,8 @@ export function MermaidPreview({
         }
         api.initialize({ startOnLoad: false, securityLevel: 'strict' })
         const rendered = await api.render(id, code)
-        // 0.23.4：给 nc 含义的节点加 [nc] 前缀（同时在 mmdNcNodes 里标记，供样式描边）
-        const marked = markMermaidSvgString(rendered.svg, ncLabels)
-        if (alive) {
-          setSvg(marked.svg)
-          // 节点描边需要 DOM：渲染完在 effect 里对已挂载 svg 处理（下方 ref effect 负责）
-        }
+        // 0.23.5：标记已在源码层加好；这里只把 SVG 交给 DOM（描边在下方 ref effect 里加 class）
+        if (alive) setSvg(rendered.svg)
       } catch (err) {
         if (alive) setError(err instanceof Error ? err.message : 'Mermaid 渲染失败')
       }
@@ -146,7 +149,7 @@ export function MermaidPreview({
         <div className="derivation-mermaid" ref={containerRef} dangerouslySetInnerHTML={{ __html: svg }} />
         {ncLabels.length > 0 ? (
           <p className="derivation-mermaid-nc-note" data-testid="derivation-mermaid-nc-note">
-            【nc】标记的节点 = 不易从生成元 + 例句语境推断出具体指代的含义
+            「（nc）」标记的节点 = 不易从生成元 + 例句语境推断出具体指代的含义
           </p>
         ) : null}
         <button type="button" className="mm-btn mm-btn--sm" onClick={() => setViewer(true)}>

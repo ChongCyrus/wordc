@@ -11,7 +11,10 @@ import {
   annotateNcLines,
   effectiveNcLabels,
   highlightNcNodesInSvg,
+  markMermaidLine,
+  markMermaidSource,
   markMermaidSvgString,
+  mermaidLineLabel,
   normalizeNcLabel,
   textMatchesNc,
 } from '../../src/ui/study/lib/nc-visual'
@@ -149,5 +152,53 @@ describe('0.23.4 · Mermaid 节点覆盖（p / text / span）', () => {
     expect(() => highlightNcNodesInSvg(null, ['包含'])).not.toThrow()
     expect(highlightNcNodesInSvg(null, ['包含'])).toBe(0)
     expect(() => highlightNcNodesInSvg(undefined, [])).not.toThrow()
+  })
+})
+
+describe('0.23.5 · Mermaid 源码层标记（修「节点只剩 [nc]、含义被裁掉」）', () => {
+  it('mindmap 纯文本行：命中加（nc）后缀', () => {
+    expect(markMermaidLine('    行政', ['行政'])).toBe('    行政（nc）')
+    expect(markMermaidLine('    管理', ['行政'])).toBeNull()
+  })
+
+  it('带形状的节点：标记插在闭合符号之前（不破坏形状语法）', () => {
+    expect(markMermaidLine('  root((服务/管理))', ['服务/管理'])).toBe('  root((服务/管理（nc）))')
+    expect(markMermaidLine('  a[行政]', ['行政'])).toBe('  a[行政（nc）]')
+    expect(markMermaidLine('  b{实施}', ['实施'])).toBe('  b{实施（nc）}')
+  })
+
+  it('语法行 / 注释行不动', () => {
+    for (const line of ['mindmap', '  root((x))'.replace('x', '管理'), 'graph LR', '%% 注释', 'classDef foo fill:#fff', 'end']) {
+      if (line.includes('管理')) continue
+      expect(markMermaidLine(line, ['管理'])).toBeNull()
+    }
+    expect(mermaidLineLabel('mindmap')).toBeNull()
+  })
+
+  it('markMermaidSource：整段只标命中行，个数正确，幂等', () => {
+    const src = ['mindmap', '  root((服务/管理))', '    行政', '    管理', '    机构实体'].join('\n')
+    const once = markMermaidSource(src, ['行政', '机构实体'])
+    expect(once.marked).toBe(2)
+    expect(once.source).toContain('行政（nc）')
+    expect(once.source).toContain('机构实体（nc）')
+    expect(once.source).not.toContain('管理（nc）')
+    // 幂等：再次调用不叠加
+    const twice = markMermaidSource(once.source, ['行政', '机构实体'])
+    expect(twice.source).toBe(once.source)
+  })
+
+  it('normalizeNcLabel 会剥掉（nc）/ [nc] 标记，避免重复匹配', () => {
+    expect(normalizeNcLabel('行政（nc）')).toBe('行政')
+    expect(normalizeNcLabel('[nc] 行政')).toBe('行政')
+  })
+
+  it('源码层标记（而不是渲染后插字）：组件先 markMermaidSource 再 render', () => {
+    const panel = readFileSync(
+      fileURLToPath(new URL('../../src/ui/study/components/DerivationPanel.tsx', import.meta.url)),
+      'utf8',
+    )
+    expect(panel).toContain('markMermaidSource(raw, ncLabels).source')
+    // 渲染后插文字的老做法必须移除（否则节点被裁）
+    expect(panel).not.toContain('markMermaidSvgString(rendered.svg')
   })
 })
