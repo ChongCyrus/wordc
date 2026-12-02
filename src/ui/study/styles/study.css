@@ -2687,3 +2687,45 @@ pre.derivation-map-text .derivation-md-nc {
   line-height: 18px;
   color: #e6b450;
 }
+
+/* ---------- 0.23.6：Mermaid 全屏查看也支持 nc 高亮 + 顶部显示单词/核心义 ---------- */
+.mermaid-viewer-headword { color: var(--mm-text-2); font-weight: 500; }
+.mermaid-viewer-root {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 10px;
+  margin-bottom: 6px;
+  border-radius: var(--mm-radius-md);
+  background: var(--mm-surface-3);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.mermaid-viewer-root-label { color: var(--mm-primary-text); font-weight: 600; }
+.mermaid-viewer-root-text { color: var(--mm-text-2); }
+/* 全屏 svg 里的 nc 节点样式与面板内一致（class 由 highlightNcNodesInSvg 挂载） */
+.mermaid-viewer .mmd-nc-node > rect,
+.mermaid-viewer .mmd-nc-node > circle,
+.mermaid-viewer .mmd-nc-node > ellipse,
+.mermaid-viewer .mmd-nc-node > polygon,
+.mermaid-viewer .mmd-nc-node > path {
+  stroke: #e6b450 !important;
+  stroke-width: 2.5px !important;
+  stroke-dasharray: 5 3;
+  fill: rgba(230, 180, 80, 0.18) !important;
+}
+.mermaid-viewer .mmd-nc-node text,
+.mermaid-viewer .mmd-nc-node p,
+.mermaid-viewer .mmd-nc-node span {
+  color: #f1d08a !important;
+  font-weight: 700 !important;
+}
+.mermaid-viewer g.mmd-nc-node { filter: drop-shadow(0 0 3px rgba(230, 180, 80, 0.85)); }
+.mermaid-viewer .mmd-nc-node .nodeLabel,
+.mermaid-viewer .mmd-nc-node .nodeLabel p {
+  white-space: normal !important;
+  word-break: break-word;
+}

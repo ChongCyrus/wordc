@@ -79,11 +79,18 @@ export function MermaidPreview({
   source,
   onViewerOpenChange,
   ncLabels = [],
+  headword,
+  rootLabel,
+  rootParagraph,
 }: {
   source: string
   onViewerOpenChange?: (open: boolean) => void
   /** 0.23.4：需要标注为 nc 的含义标签（命中节点加 [nc] + 描边高亮） */
   ncLabels?: readonly string[]
+  /** 0.23.6：全屏查看时顶部显示的「单词 + 核心义/本义」 */
+  headword?: string
+  rootLabel?: string
+  rootParagraph?: string
 }) {
   const [svg, setSvg] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -159,6 +166,10 @@ export function MermaidPreview({
           <MermaidZoomViewer
             svg={svg}
             onClose={() => setViewer(false)}
+            ncLabels={ncLabels}
+            {...(headword ? { headword } : {})}
+            {...(rootLabel ? { rootLabel } : {})}
+            {...(rootParagraph ? { rootParagraph } : {})}
           />
         ) : null}
       </>
@@ -170,6 +181,17 @@ export function MermaidPreview({
       {error ? <div className="mm-caption mm-danger-text">Mermaid 渲染失败：{error}（已显示源码）</div> : null}
     </div>
   )
+}
+
+/** 取引申图文字里「本义/核心义」那一行（全屏查看顶部展示用） */
+export function extractRootParagraphLocal(text: string | undefined): string {
+  const lines = (text ?? '').replace(/\r\n?/g, '\n').split('\n')
+  const cleaned = lines.map((line) => line.trim()).filter(Boolean)
+  const core =
+    cleaned.find((line) => /^(?:[-*]\s*)?(本义|核心义)/.test(line)) ||
+    cleaned.find((line) => /(本义|核心义)[：:]/.test(line))
+  if (core) return core.replace(/^[-*]\s*/, '').replace(/^>\s*/, '')
+  return ''
 }
 
 export const DERIVATION_USAGE_PARAGRAPHS = [
@@ -225,7 +247,23 @@ export function nextDoubleTapScale(current: number): number {
 }
 
 /** Mermaid 全屏查看器：双指缩放/单指平移/双击 1×↔2×/重置/关闭 */
-export function MermaidZoomViewer({ svg, onClose }: { svg: string; onClose: () => void }) {
+export function MermaidZoomViewer({
+  svg,
+  onClose,
+  ncLabels = [],
+  headword,
+  rootLabel,
+  rootParagraph,
+}: {
+  svg: string
+  onClose: () => void
+  /** 0.23.6：全屏里同样高亮 nc 节点 */
+  ncLabels?: readonly string[]
+  /** 0.23.6：全屏顶部显示「单词 + 核心义/本义」 */
+  headword?: string
+  rootLabel?: string
+  rootParagraph?: string
+}) {
   // A4：打开时压入一条历史记录，手机返回键只关闭查看器，不回到首页
   useEffect(() => {
     const marker = { ...(history.state ?? {}), mmMermaidViewer: true }
@@ -248,6 +286,11 @@ export function MermaidZoomViewer({ svg, onClose }: { svg: string; onClose: () =
 
   const [scale, setScale] = useState(1)
   const [pos, setPos] = useState({ x: 0, y: 0 })
+  /** 0.23.6：全屏 SVG 容器（给 nc 节点补描边 class） */
+  const canvasRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    highlightNcNodesInSvg(canvasRef.current, ncLabels)
+  }, [svg, ncLabels])
   const pointers = useRef(new Map<number, { x: number; y: number }>())
   const gesture = useRef<
     | null
@@ -319,7 +362,10 @@ export function MermaidZoomViewer({ svg, onClose }: { svg: string; onClose: () =
   return (
     <div className="mermaid-viewer" role="dialog" aria-label="思维导图全屏">
       <div className="mermaid-viewer-head">
-        <span className="mm-row-title">思维导图</span>
+        <span className="mm-row-title">
+          思维导图
+          {headword ? <span className="mermaid-viewer-headword"> · {headword}</span> : null}
+        </span>
         <span className="mm-caption">{Math.round(scale * 100)}%</span>
         <button type="button" className="mm-btn mm-btn--sm" onClick={reset}>
           重置
@@ -328,8 +374,17 @@ export function MermaidZoomViewer({ svg, onClose }: { svg: string; onClose: () =
           关闭
         </button>
       </div>
+      {rootParagraph || rootLabel ? (
+        <div className="mermaid-viewer-root" data-testid="mermaid-viewer-root">
+          {rootLabel ? <span className="mermaid-viewer-root-label">生成元：{rootLabel}</span> : null}
+          {rootParagraph ? (
+            <span className="mermaid-viewer-root-text">{rootParagraph}</span>
+          ) : null}
+        </div>
+      ) : null}
       <div
         className="mermaid-viewer-canvas"
+        ref={canvasRef}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
@@ -457,7 +512,14 @@ export function DerivationPanel({
           rows={10}
         />
       ) : mode === 'mermaid' ? (
-        <MermaidPreview source={mermaid} onViewerOpenChange={onViewerOpenChange} ncLabels={ncLabels} />
+        <MermaidPreview
+          source={mermaid}
+          onViewerOpenChange={onViewerOpenChange}
+          ncLabels={ncLabels}
+          {...(headword ? { headword } : {})}
+          {...(content.rootLabel ? { rootLabel: content.rootLabel } : {})}
+          {...(extractRootParagraphLocal(content.text) ? { rootParagraph: extractRootParagraphLocal(content.text) } : {})}
+        />
       ) : text.trim() ? (
         <DerivationTextView text={text} markdown={markdown} ncLabels={ncLabels} />
       ) : (

@@ -329,7 +329,13 @@ export function GenerativeMemoryStage({
                   <div className="mm-caption">请点击 AI 生成或「编辑引申图」</div>
                 )}
               </div>
-              {showMermaid ? <MermaidPreview source={shownMermaid ?? ''} ncLabels={effectiveNcLabels} /> : null}
+              {showMermaid ? <MermaidPreview
+                source={shownMermaid ?? ''}
+                ncLabels={effectiveNcLabels}
+                headword={word}
+                {...(shownRootLabel ? { rootLabel: shownRootLabel } : {})}
+                {...(rootParagraph ? { rootParagraph } : {})}
+              /> : null}
             </>
           )}
           {ncMeanings.length > 0 ? (
@@ -549,7 +555,13 @@ export function GenerativeMemoryStage({
               </span>
             ))}
           </div>
-          {!editingDerivation && showMermaid ? <MermaidPreview source={shownMermaid ?? ''} ncLabels={effectiveNcLabels} /> : null}
+          {!editingDerivation && showMermaid ? <MermaidPreview
+                source={shownMermaid ?? ''}
+                ncLabels={effectiveNcLabels}
+                headword={word}
+                {...(shownRootLabel ? { rootLabel: shownRootLabel } : {})}
+                {...(rootParagraph ? { rootParagraph } : {})}
+              /> : null}
           <div className="mm-btn-row">
             {derivationEditToggle}
           </div>
