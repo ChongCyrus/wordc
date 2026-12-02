@@ -26,6 +26,8 @@ import {
   GenerativeMemoryStage,
   extractRootParagraph,
 } from './components/GenerativeMemoryStage'
+import { ncPipelineSummary, runNcPipeline } from './lib/nc-pipeline'
+import type { NcPipelineStepResult } from './lib/nc-pipeline'
 import { RootMnemonicDialog } from './components/RootMnemonicDialog'
 import { NcMarkPreviewDialog } from './components/NcMarkPreviewDialog'
 import { RareMeaningsPreviewDialog } from './components/RareMeaningsPreviewDialog'
@@ -259,17 +261,22 @@ export default function StudyPage() {
    * - 候选默认排除「不常考」；
    * - AI 返回逐条明细 → 预览弹窗（带理由）→ 用户确认后并集写回。
    */
-  const runNcMark = async () => {
+  const runNcMark = async (
+    rootOverride?: { rootLabel: string; firstParagraph?: string; text?: string } | null,
+  ): Promise<{ ok: boolean; message: string; skipped?: boolean }> => {
     const current = session
-    if (!current) return
+    if (!current) return { ok: false, message: '没有正在学习的单词' }
     const wordId = current.word.wordId
     // 0.23.2：默认只取「生成元/本义核心义」那一段；是否连推导段落+逻辑一起发由设置控制
-    const root = ncRootSourceOf(derivationContents[wordId], {
-      includeDerivationDetail: appSettings?.['derivation.ncSendDerivationDetail'] === true,
-    })
+    // 0.23.3：pipeline 第 2 步刚保存的引申图还在异步 state 里，这里允许直接传入（避免读到旧闭包）
+    const root =
+      rootOverride ??
+      ncRootSourceOf(derivationContents[wordId], {
+        includeDerivationDetail: appSettings?.['derivation.ncSendDerivationDetail'] === true,
+      })
     if (!root) {
       showToast('该词还没有引申图：请先生成或编辑保存引申图')
-      return
+      return { ok: false, message: '该词还没有引申图' }
     }
     setNcMarkBusy(true)
     setNcMarkError(null)
@@ -282,7 +289,7 @@ export default function StudyPage() {
       )
       if (candidates.length === 0) {
         showToast('没有可判定的含义')
-        return
+        return { ok: false, message: '没有可判定的含义' }
       }
       const result = await generateNcMark(
         {
@@ -305,7 +312,11 @@ export default function StudyPage() {
           .map((item) => `${item.index}:${item.reason ?? '非 nc'}`)
           .join('；')
         showToast(why ? `AI 认为没有需要标记为 nc（${why}）` : 'AI 认为没有需要标记为 nc 的含义')
-        return
+        return {
+          ok: true,
+          skipped: true,
+          message: `nc：没有新标记（${result.judgements.length} 条含义均判为非 nc 或已是 nc）`,
+        }
       }
       setNcPreviewItems(
         current.word.meanings
@@ -324,15 +335,24 @@ export default function StudyPage() {
       )
       setNcPreviewSelected(ids)
       setNcPreviewOpen(true)
+      return { ok: true, message: `nc：AI 建议新增 ${ids.length} 条，请在弹窗确认` }
     } catch (error) {
       const code = (error as { code?: string })?.code
       const message = aiErrorMessage(code, 'AI 标 nc 失败')
       setNcMarkError(message)
       showToast(message)
+      return { ok: false, message: `nc：${message}` }
     } finally {
       setNcMarkBusy(false)
     }
   }
+  // 0.23.3：一键完整流程（AI 标记不常考 → AI 生成并保存引申图 → 一键标 nc）
+  const [pipelineBusy, setPipelineBusy] = useState(false)
+  /** 0.23.3：pipeline 第 2 步刚生成的生成元（避免第 3 步读到旧 state） */
+  const generatedRootRef = useRef<{ rootLabel: string; firstParagraph?: string; text?: string } | null>(null)
+  const [pipelineSteps, setPipelineSteps] = useState<
+    Array<{ step: 'rare' | 'derivation' | 'nc'; status: 'ok' | 'failed' | 'skipped'; message: string }>
+  >([])
   const [rarePreviewOpen, setRarePreviewOpen] = useState(false)
   const [rarePreviewItems, setRarePreviewItems] = useState<
     Array<{ meaningId: string; pos?: string; cn: string }>
@@ -993,6 +1013,149 @@ export default function StudyPage() {
     : null
   const rootAffixAvailable = rootAffixMapping?.ok === true && rootAffixMapping.items.length > 0
 
+  /**
+   * 0.23.3：一键完整流程 —— 依次执行
+   *   ① AI 标记不常考（自动应用，不弹预览）
+   *   ② 引申图 AI 生成 + 保存（已有引申图则跳过，避免覆盖用户数据）
+   *   ③ 一键标 nc（复用 runNcMark → 弹预览确认）
+   * 三步串行、逐步记录结果；② 失败则跳过 ③（nc 依赖生成元）。
+   */
+  const runPipeline = async () => {
+    const current = session
+    if (!current) return
+    if (pipelineBusy) return
+    const wordId = current.word.wordId
+    setPipelineBusy(true)
+    setPipelineSteps([])
+    generatedRootRef.current = null
+    try {
+      const config = await loadAiConfig()
+      if (!config.apiKey) {
+        showToast('未配置 AI API Key：请在设置页填写')
+        return
+      }
+      const result = await runNcPipeline({
+        markRare: async () => {
+          const sources = current.word.meanings.map((meaning, index) => ({
+            index: index + 1,
+            cn: meaning.cn,
+            ...(meaning.pos ? { pos: meaning.pos } : {}),
+          }))
+          const coreSenseSources = study.coreSenses.map((sense, index) => ({
+            index: index + 1,
+            label: sense.label,
+            ...(sense.note ? { note: sense.note } : {}),
+            ...(sense.origin ? { origin: sense.origin } : {}),
+          }))
+          let rare: Awaited<ReturnType<typeof generateRareMeanings>>
+          try {
+            rare = await generateRareMeanings(
+              {
+                word: current.word.headword,
+                meanings: sources,
+                ...(markRareCoreSenses ? { coreSenses: coreSenseSources } : {}),
+              },
+              config,
+              { markCoreSenses: markRareCoreSenses },
+            )
+          } catch (error) {
+            const code = (error as { code?: string })?.code
+            return { ok: false, message: `不常考：${aiErrorMessage(code, 'AI 标记失败')}` }
+          }
+          const ids = rare.rareMeaningIndexes
+            .map((index) => current.word.meanings[index - 1]?.meaningId)
+            .filter((id): id is string => Boolean(id))
+          const coreIndexes = (rare.rareCoreSenseIndexes ?? []).filter(
+            (index) => study.coreSenses[index - 1],
+          )
+          if (ids.length === 0 && coreIndexes.length === 0) {
+            return { ok: true, skipped: true, message: '不常考：AI 认为没有需要标记的' }
+          }
+          const savedRare = await saveRareMeaningIds(wordId, [
+            ...new Set([...rareMeaningIds, ...ids]),
+          ])
+          setRareMeaningIds(savedRare)
+          if (markRareCoreSenses && coreIndexes.length > 0) {
+            await setRareCoreSenseIndexes(wordId, [
+              ...new Set([...rareCoreSenseIndexes, ...coreIndexes]),
+            ])
+            setRareCoreSenseIndexesState(await getRareCoreSenseIndexes(wordId))
+          }
+          await actions.reloadCurrentWord()
+          return {
+            ok: true,
+            message: `不常考：标记含义 ${ids.length} 条${coreIndexes.length > 0 ? ` · 本义 ${coreIndexes.length} 条` : ''}`,
+          }
+        },
+        generateAndSaveDerivation: async () => {
+          const existing = derivationContents[wordId]
+          const hasContent = Boolean(
+            existing && (existing.rootLabel?.trim() || existing.text?.trim() || existing.mermaid?.trim()),
+          )
+          if (hasContent) {
+            generatedRootRef.current = ncRootSourceOf(existing, {
+              includeDerivationDetail: appSettings?.['derivation.ncSendDerivationDetail'] === true,
+            })
+            return { ok: true, skipped: true, message: '引申图：已有内容，未覆盖' }
+          }
+          const sources = derivationMeaningsOf(
+            { meanings: current.word.meanings, rareMeaningIds },
+            { excludeRare: appSettings?.['derivation.excludeRareMeanings'] !== false },
+          ).meanings
+          const generated = await generateDerivationMap(
+            { word: current.word.headword, meanings: sources },
+            config,
+          )
+          const saved = await saveDerivationMap(wordId, {
+            ...(generated.rootLabel ? { rootLabel: generated.rootLabel } : {}),
+            text: generated.text ?? '',
+            mermaid: generated.mermaid ?? '',
+            ...(generated.lines?.length ? { lines: generated.lines } : {}),
+            source: 'ai',
+          })
+          setDerivationContents((prev) => ({
+            ...prev,
+            [wordId]: {
+              mode: prev[wordId]?.mode ?? derivationMode,
+              text: saved.text ?? generated.text ?? '',
+              mermaid: saved.mermaid ?? generated.mermaid ?? '',
+              ...(saved.rootLabel ? { rootLabel: saved.rootLabel } : {}),
+              ...(saved.lines?.length ? { lines: saved.lines } : {}),
+              source: 'ai',
+            },
+          }))
+          const rootForNc = ncRootSourceOf(saved, {
+            includeDerivationDetail: appSettings?.['derivation.ncSendDerivationDetail'] === true,
+          })
+          generatedRootRef.current = rootForNc
+          return {
+            ok: true,
+            message: `引申图：已生成并保存${saved.rootLabel ? `（生成元「${saved.rootLabel}」）` : ''}`,
+          }
+        },
+        markNc: async () => {
+          // 优先用第 2 步刚生成/保存的引申图（state 可能还没刷新），否则回退 DB
+          const includeDetail = appSettings?.['derivation.ncSendDerivationDetail'] === true
+          const fromStep = generatedRootRef.current
+          const map = fromStep ? null : await getDerivationMap(wordId).catch(() => null)
+          const root = fromStep ?? ncRootSourceOf(map, { includeDerivationDetail: includeDetail })
+          if (!root) {
+            return { ok: false, message: 'nc：引申图缺失，无法判定' }
+          }
+          return runNcMark(root)
+        },
+        onStep: (step: NcPipelineStepResult) => setPipelineSteps((prev) => [...prev, step]),
+      })
+      showToast(ncPipelineSummary(result))
+    } catch (error) {
+      const code = (error as { code?: string })?.code
+      showToast(aiErrorMessage(code, '一键完整流程失败'))
+    } finally {
+      setPipelineBusy(false)
+    }
+  }
+
+
   return (
     <div
       ref={pageRef}
@@ -1178,6 +1341,9 @@ export default function StudyPage() {
                 : null
             }
             onAiMarkNc={session ? () => void runNcMark() : undefined}
+            onRunPipeline={() => void runPipeline()}
+            pipelineBusy={pipelineBusy}
+            pipelineSteps={pipelineSteps}
             onAiMarkRare={() => {
               if (!session) return
               void (async () => {

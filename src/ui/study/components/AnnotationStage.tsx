@@ -37,6 +37,15 @@ export interface AnnotationStageProps {
   ncUnavailableReason?: string | null
   /** 一键标 nc 进行中 */
   ncMarkBusy?: boolean
+  /**
+   * 0.23.3：一键完整流程（AI 标记不常考 → AI 生成并保存引申图 → 一键标 nc）。
+   * 不传不显示；传了在 AI 操作区出现按钮。
+   */
+  onRunPipeline?: () => void
+  /** 完整流程进行中 */
+  pipelineBusy?: boolean
+  /** 完整流程逐步结果（按顺序展示） */
+  pipelineSteps?: Array<{ step: 'rare' | 'derivation' | 'nc'; status: 'ok' | 'failed' | 'skipped'; message: string }>
   /** 0.3.69：本义不常考标记 */
   rareCoreSenseIndexes?: number[]
   rareCoreSenseStale?: Array<{ coreSenseIndex: number; label: string; updatedAt: number }>
@@ -113,6 +122,10 @@ export function AnnotationStage({
   onAiMarkNc,
   ncUnavailableReason,
   ncMarkBusy = false,
+  onRunPipeline,
+  pipelineBusy = false,
+  pipelineSteps = [],
+  
   rareCoreSenseIndexes = [],
   rareCoreSenseStale = [],
   hideRareBlocks = false,
@@ -250,8 +263,20 @@ export function AnnotationStage({
         </div>
       ) : null}
 
-      {onAiMarkRare || onAiMarkNc || onOpenSenseMnemonicPanel ? (
+      {onAiMarkRare || onAiMarkNc || onRunPipeline || onOpenSenseMnemonicPanel ? (
         <div className="annotation-ai-rare">
+          {onRunPipeline ? (
+            <button
+              type="button"
+              className="mm-btn mm-btn--sm"
+              data-testid="annotation-pipeline"
+              disabled={pipelineBusy}
+              title="依次执行：AI 标记不常考 → AI 生成并保存引申图 → 一键标 nc"
+              onClick={onRunPipeline}
+            >
+              {pipelineBusy ? '流程执行中…' : '一键完整流程'}
+            </button>
+          ) : null}
           {onAiMarkRare ? (
             <button type="button" className="mm-btn mm-btn--sm" onClick={onAiMarkRare}>
               AI 标记不常考
@@ -274,6 +299,17 @@ export function AnnotationStage({
               AI 本义助记
             </button>
           ) : null}
+        </div>
+      ) : null}
+
+      {pipelineSteps.length > 0 ? (
+        <div className="annotation-pipeline" data-testid="annotation-pipeline-result">
+          {pipelineSteps.map((step) => (
+            <div className="annotation-pipeline-step" key={step.step} data-status={step.status}>
+              {step.status === 'ok' ? '✓ ' : step.status === 'skipped' ? '… ' : '✗ '}
+              {step.message}
+            </div>
+          ))}
         </div>
       ) : null}
 

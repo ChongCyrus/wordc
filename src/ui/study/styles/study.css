@@ -2596,3 +2596,36 @@ button.root-etymology-part {
   -webkit-user-select: text;
   user-select: text;
 }
+
+/* ---------- 0.23.3：生成式记忆阶段 1 显示 nc 含义 + 注释面「一键完整流程」 ---------- */
+.generative-nc-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: var(--mm-radius-md);
+  background: var(--mm-surface-3);
+  -webkit-user-select: text;
+  user-select: text;
+}
+.generative-nc-list .mm-caption { flex-basis: 100%; }
+.annotation-pipeline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 0;
+}
+.annotation-pipeline-result {
+  flex-basis: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--mm-text-2);
+}
+.annotation-pipeline-step.is-ok { color: var(--mm-primary-text); }
+.annotation-pipeline-step.is-failed { color: var(--mm-danger, #e5484d); }
+.annotation-pipeline-step.is-skipped { color: var(--mm-text-3); }

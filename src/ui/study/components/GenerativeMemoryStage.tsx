@@ -317,6 +317,17 @@ export function GenerativeMemoryStage({
               {showMermaid ? <MermaidPreview source={shownMermaid ?? ''} /> : null}
             </>
           )}
+          {ncMeanings.length > 0 ? (
+            <div className="generative-nc-list" data-testid="generative-nc-list">
+              <span className="mm-caption">nc（不易从生成元 + 例句语境推断出的含义）：</span>
+              {ncMeanings.map((meaning) => (
+                <span className="mm-badge nc-badge" key={meaning.meaningId}>
+                  {meaning.pos ? `[${meaning.pos}] ` : ''}
+                  {meaning.cn}
+                </span>
+              ))}
+            </div>
+          ) : null}
           <div className="mm-btn-row generative-actions">
             {onAiGenerate ? (
               <button type="button" className="mm-btn" onClick={onAiGenerate} disabled={aiBusy}>

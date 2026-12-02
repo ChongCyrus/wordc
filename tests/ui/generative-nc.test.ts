@@ -69,9 +69,9 @@ describe('0.23.1 · 生成式记忆阶段 3 一键标 nc', () => {
 
   it('StudyPage 把 runNcMark 接到生成式阶段（与注释面共用同一逻辑）', () => {
     const page = src('ui/study/StudyPage.tsx')
-    expect(page).toContain('const runNcMark = async () =>')
+    expect(page).toContain('const runNcMark = async (')
     expect(page).toContain('onAiMarkNc={() => void runNcMark()}')
     // 两处入口都用同一个函数
-    expect((page.match(/runNcMark\(\)/g) ?? []).length).toBeGreaterThanOrEqual(2)
+    expect((page.match(/runNcMark\(/g) ?? []).length).toBeGreaterThanOrEqual(2)
   })
 })
