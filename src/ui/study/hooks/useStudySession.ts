@@ -1914,9 +1914,13 @@ export function useStudySession(options?: {
   const memoryProgress = useMemo<StudyMemoryProgress>(() => {
     if (!session) return { completed: 0, total: 0, fraction: 0 }
     const meaningTotal = session.word.meanings.length
-    const repeatTotal = session.settings.totalRepeats
+    /**
+     * 0.23.8 修复：每个含义的目标次数要按 `memoryTotalForMeaning` 取（加权记忆/只记本义是**逐含义**的
+     * weightedTotals，1–20），不能用全局 `settings.totalRepeats`。
+     * 用全局值会出现「本义卡每次只练 1 次，但完成判定要求 totalRepeats 次」→ 永远 0 / N 不变。
+     */
     const completed = session.word.meanings.filter(
-      (meaning) => (session.wcCounts[meaning.meaningId] ?? 0) >= repeatTotal,
+      (meaning) => (session.wcCounts[meaning.meaningId] ?? 0) >= memoryTotalForMeaning(session, meaning.meaningId),
     ).length
     return {
       completed,

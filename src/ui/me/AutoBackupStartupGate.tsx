@@ -9,6 +9,7 @@ import {
 import type { AutoBackupEntry } from '../../app/utils/auto-backup'
 import type { AutoBackupRestoreResult } from '../../data'
 import { describeRestoreFailure } from '../../app/utils/auto-backup-error'
+import { isStudyRoute } from '../../app/utils/route-path'
 
 /** task-255：启动检查一次进度异常；异常时列出 auto 备份并可恢复 */
 export function AutoBackupStartupGate() {
@@ -60,8 +61,10 @@ export function AutoBackupStartupGate() {
           schedule()
           return
         }
-        // 自动备份含 SQLite 全库 backup+integrity，绝不能在用户学习/评分时启动
-        if (typeof window !== 'undefined' && window.location?.pathname === '/study') {
+        // 自动备份含 SQLite 全库 backup+integrity，绝不能在用户学习/评分时启动。
+        // 2026-12-03 修复：原判断用 pathname === '/study'，HashRouter 下恒假 → 保护失效，
+        // 备份会在用户学习时启动，造成主线程卡顿。
+        if (typeof window !== 'undefined' && isStudyRoute()) {
           schedule()
           return
         }

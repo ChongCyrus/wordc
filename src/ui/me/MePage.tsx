@@ -529,7 +529,7 @@ export default function MePage() {
     try {
       const result = await restoreAutoBackupForUi(target.name)
       if (result.ok) {
-        await flushProgressCheckpoint().catch(() => undefined)
+        await flushProgressCheckpoint({ force: true }).catch(() => undefined)
         setAutoRestoreStatus({
           phase: 'success',
           name: target.name,
@@ -1694,7 +1694,7 @@ export default function MePage() {
           hint={checkpointHint}
           chevron
           onClick={() => {
-            void Promise.all([flushProgressCheckpoint(), flushSqliteFactsCheckpointAuto()])
+            void Promise.all([flushProgressCheckpoint({ force: true }), flushSqliteFactsCheckpointAuto()])
               .then(async ([status]) => {
                 setCheckpointStatus(status)
                 if (status.state === 'saved') toast.success('已保存进度检查点')

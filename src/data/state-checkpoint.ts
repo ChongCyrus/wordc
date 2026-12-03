@@ -6,6 +6,7 @@ import type { DailyPlan } from './plan.types'
 import type { WordState } from '../core/types'
 import type { SettingRecord } from '../core'
 import type { AutoBackupBridge } from './auto-backup'
+import { isStudyRoute } from '../app/utils/route-path'
 
 export const STATE_CHECKPOINT_FORMAT = 'momo-state-checkpoint'
 export const STATE_CHECKPOINT_VERSION = 1
@@ -92,9 +93,18 @@ export async function buildStateCheckpoint(now = Date.now()): Promise<{ text: st
     plans,
     settings,
   } satisfies Omit<StateCheckpoint, 'checksum'>
-  const checksum = await computeChecksum(stableStringify(payload))
+  /*
+   * 2026-12-03 perf：原先这里 `stableStringify(payload)` 算 checksum 后，
+   * 又 `stableStringify(checkpoint)` **再序列化一遍**（checksum 只多了一个字段），
+   * 5528 states 时两次各 ~135ms，白扔 135ms 主线程时间。
+   * 现在只序列化一次：checksum 按 key 字母序恒定排在最前，
+   * 直接在 payloadText 前插 `"checksum":...,` 即可得到完全等价的结果（有单测锁定）。
+   */
+  const payloadText = stableStringify(payload)
+  const checksum = await computeChecksum(payloadText)
+  const text = `{"checksum":${JSON.stringify(checksum.hex)},${payloadText.slice(1)}`
   const checkpoint: StateCheckpoint = { ...payload, checksum: checksum.hex }
-  return { text: stableStringify(checkpoint), checkpoint }
+  return { text, checkpoint }
 }
 
 /** 保存检查点：latest 轮换，保留 3 份；返回状态（失败不抛） */
@@ -151,27 +161,80 @@ export async function saveStateCheckpoint(
 let checkpointTimer: ReturnType<typeof setTimeout> | null = null
 let checkpointBridge: AutoBackupBridge | null = null
 
+/**
+ * 2026-12-03 perf：SQLite 写源下，IDB 检查点可以「降频」，但不能停写。
+ *
+ * 动机：`restoreStateCheckpointIfEmptyInner` 在 `getLearningWriteSource() === 'sqlite'` 时
+ * 直接 `skipped`（「SQLite 写源已启用：旧 IDB 检查点恢复已禁用」），
+ * 而每次评分后仍会跑全量写入：全表读 + 序列化 + SHA-256，
+ * 外加**同步** JS bridge 把 4 份检查点读出/删除/重写
+ * （实测 3000 states ≈ 731ms、5528 states ≈ 1616ms，写盘占 ~77%）。
+ *
+ * ⚠️ 为什么不能直接停写：`readonly` 状态（SQLite 桥不可用 / schema 校验失败 / 用户进只读）
+ * 下，恢复逻辑**会**读这些 IDB 检查点。停写会让只读态拿到过期数据 → 数据安全降级。
+ *
+ * 折中（本实现）：SQLite 写源下把写入**降频到 MIN_INTERVAL_MS**（默认 5 分钟），
+ * 既把评分热路径上的重复全量写几乎清零，又保证只读态最多丢 5 分钟进度
+ * （且 SQLite checkpoint + 自动备份仍在，检点是第三道防线）。
+ * 非 sqlite 写源（idb）保持原行为，每次照常写。
+ */
+const IDB_CHECKPOINT_SQLITE_MIN_INTERVAL_MS = 5 * 60_000
+let lastIdbCheckpointAt = 0
+
+/** 本轮是否应当真正写盘（SQLite 写源下降频；其它写源恒 true） */
+export async function shouldRunIdbCheckpoint(now = Date.now()): Promise<boolean> {
+  try {
+    const { getLearningWriteSource } = await import('./learning-write-source')
+    if (getLearningWriteSource() !== 'sqlite') return true
+    if (now - lastIdbCheckpointAt < IDB_CHECKPOINT_SQLITE_MIN_INTERVAL_MS) return false
+    lastIdbCheckpointAt = now
+    return true
+  } catch {
+    // 读不到写源时保守放行（宁可多写一次，不可漏保护）
+    return true
+  }
+}
+
+/** 测试用：重置降频计时 */
+export function __resetIdbCheckpointThrottleForTest(): void {
+  lastIdbCheckpointAt = 0
+}
+
 export function scheduleStateCheckpoint(bridge: AutoBackupBridge, delayMs = 8000): void {
-  // 学习页内不频繁做全量检查点；等离开/空闲后再写，避免与三键抢主线程
-  if (typeof window !== 'undefined' && window.location?.pathname === '/study') delayMs = Math.max(delayMs, 30000)
+  // 学习页内不频繁做全量检查点；等离开/空闲后再写，避免与三键抢主线程。
+  // 2026-12-03 修复：原判断用 pathname === '/study'，在 HashRouter（#/study）下恒假 → 保护失效。
+  if (typeof window !== 'undefined' && isStudyRoute()) delayMs = Math.max(delayMs, 30000)
   checkpointBridge = bridge
   if (checkpointTimer) clearTimeout(checkpointTimer)
   checkpointTimer = setTimeout(() => {
     checkpointTimer = null
     const target = checkpointBridge
     if (!target) return
-    void saveStateCheckpoint(target).catch(() => undefined)
+    void (async () => {
+      if (!(await shouldRunIdbCheckpoint())) return
+      await saveStateCheckpoint(target).catch(() => undefined)
+    })()
   }, Math.max(0, delayMs))
 }
 
 /** 页面隐藏/退出立即 flush */
-export async function flushStateCheckpoint(bridge?: AutoBackupBridge): Promise<void> {
+/**
+ * 页面隐藏/退出立即 flush。
+ * @param opts.force 用户主动操作（如「我的 → 立即保存进度」）时绕过降频，
+ *   否则用户点了保存却因 5 分钟窗口被跳过，UI 会显示旧状态。
+ */
+export async function flushStateCheckpoint(
+  bridge?: AutoBackupBridge,
+  opts: { force?: boolean } = {},
+): Promise<void> {
   if (checkpointTimer) {
     clearTimeout(checkpointTimer)
     checkpointTimer = null
   }
   const target = bridge ?? checkpointBridge
   if (!target) return
+  if (!opts.force && !(await shouldRunIdbCheckpoint())) return
+  if (opts.force) lastIdbCheckpointAt = Date.now()
   await saveStateCheckpoint(target).catch(() => undefined)
 }
 

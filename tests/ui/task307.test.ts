@@ -21,7 +21,9 @@ describe('task-307 清空数据检查点安全', () => {
     expect(service).toContain('remaining === 0')
     expect(service).toContain('listValidatedAutoBackupsForUi')
     expect(service).toContain("parsed.format !== 'momo-migration'")
-    expect(me).toContain('await flushProgressCheckpoint().catch')
+    // 0.23.9：恢复后刷新检查点必须 force（绕过 SQLite 写源下降频），
+    // 否则恢复后的检查点仍是恢复前旧内容。断言语义是「恢复路径确实刷新了检查点」。
+    expect(me).toContain('await flushProgressCheckpoint({ force: true }).catch')
     expect(me).toContain('仅空库自动恢复')
   })
 })

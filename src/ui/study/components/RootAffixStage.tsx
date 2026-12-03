@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { RootAffixMappingsResult } from '../../../data'
 import { normalizePartKey } from './RootEtymologyCard'
 import { RootProcessDetails } from './RootProcessDetails'
@@ -44,6 +44,8 @@ export function RootAffixStage({
   weightedBounds,
   cardStyle = 'compact',
   onExit,
+  /** 0.23.8：把「已完成卡片数 / 总卡片数」上报给顶部计数（只记词根缀模式下顶层不再统计 meanings） */
+  onProgress,
 }: {
   mapping: RootAffixMappingsResult
   threeTapRecall?: boolean
@@ -55,6 +57,7 @@ export function RootAffixStage({
   weightedBounds?: { min: number; max: number } | null
   cardStyle?: 'compact' | 'standard'
   onExit?: () => void
+  onProgress?: (info: { completed: number; total: number }) => void
 }) {
   const cards = useMemo(
     () =>
@@ -101,6 +104,28 @@ export function RootAffixStage({
 
   const currentCount = cardCounts[index] ?? 0
   const currentTotal = card?.total ?? 1
+
+  /**
+   * 0.23.8：已完成卡片数 —— 每张卡练满它自己的 total 才算完成。
+   * 顶部「X / N 个含义」在只记词根缀模式下要用这个（而不是 session.word.meanings 的计数）。
+   */
+  const completedCards = useMemo(
+    () =>
+      cards.filter((card, cardIndex) => {
+        const total = Math.max(1, card.total ?? 1)
+        return (cardCounts[cardIndex] ?? 0) >= total
+      }).length,
+    [cards, cardCounts],
+  )
+  const totalCards = cards.length
+  const lastReportedRef = useRef('')
+  useEffect(() => {
+    if (!onProgress) return
+    const signature = `${completedCards}/${totalCards}`
+    if (lastReportedRef.current === signature) return
+    lastReportedRef.current = signature
+    onProgress({ completed: completedCards, total: totalCards })
+  }, [completedCards, totalCards, onProgress])
 
   /**
    * 0.21.0：注释面/记忆页文字可选中后，长按拖选会落到点击区上。

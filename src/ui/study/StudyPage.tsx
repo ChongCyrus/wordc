@@ -207,6 +207,8 @@ export default function StudyPage() {
   const partEncounteredRef = useRef<Set<string>>(new Set())
 
   const rootAffixEnabled = (appSettings as Record<string, unknown> | null)?.['memory.rootAffixOnly'] === true
+  /** 0.23.8：只记词根缀模式下，由 RootAffixStage 上报真实卡片进度（顶部计数用） */
+  const [rootAffixProgress, setRootAffixProgress] = useState<{ completed: number; total: number } | null>(null)
   const rootAffixDeckId = study.word?.deckId ?? ''
   useEffect(() => {
     if (!rootAffixEnabled || !rootAffixDeckId) return
@@ -423,6 +425,7 @@ export default function StudyPage() {
       setRareAiError(null)
       setGenerativeSaveStatus(null)
       setGenerativeDerivationStatus(null)
+      setRootAffixProgress(null)
     }
   }, [currentWordId])
 
@@ -941,14 +944,34 @@ export default function StudyPage() {
 
   /* ---------- 学习中 ---------- */
   const isMemory = stage === 'memory'
+  /**
+   * 0.23.8：w-c 页顶部进度。
+   * 「只记词根缀」的实际练习单元是 mapping.items（前缀/词根 + 整词卡），
+   * 与 `session.word.meanings` 不是同一集合 —— 用 memoryProgress 会永远显示 0 / N。
+   * 这里优先用 RootAffixStage 上报的卡片进度；普通模式仍用 memoryProgress。
+   */
+  const memoryDoneCount = rootAffixProgress
+    ? rootAffixProgress.completed
+    : study.memoryProgress.completed
+  const memoryDoneTotal = rootAffixProgress
+    ? rootAffixProgress.total
+    : study.memoryProgress.total
   const topTitle = tempMode
     ? `临时复习 ${session?.word.headword ?? ''}`
     : detailMode
     ? `${session?.word.headword ?? ''}`
     : isMemory
-      ? `${study.memoryProgress.completed} / ${study.memoryProgress.total} 个含义`
+      ? `${memoryDoneCount} / ${memoryDoneTotal} 个含义`
       : `${study.progress.index} / ${study.progress.total}`
-  const topProgress = tempMode ? 1 : detailMode ? 1 : isMemory ? study.memoryProgress.fraction : study.progress.fraction
+  const topProgress = tempMode
+    ? 1
+    : detailMode
+      ? 1
+      : isMemory
+        ? memoryDoneTotal === 0
+          ? 0
+          : Math.min(1, memoryDoneCount / memoryDoneTotal)
+        : study.progress.fraction
   const memoryShowPhrases = session?.settings.showPhrases ?? settings?.['memory.showPhrases'] ?? true
   const fontScale = settings?.['memory.fontScale'] ?? 1
   const cardSize = settings?.['memory.cardSize'] ?? 1
@@ -1577,6 +1600,7 @@ export default function StudyPage() {
               weightedBounds={weightedBounds}
               cardStyle={appSettings?.['study.rootAffixCardStyle'] ?? 'compact'}
               onExit={() => actions.exitMemory()}
+              onProgress={setRootAffixProgress}
             />
           ) : (
           <MemoryStage

@@ -85,9 +85,13 @@ export function scheduleProgressCheckpoint(): void {
   scheduleStateCheckpoint(createAutoBackupBridge())
 }
 
-/** 0.10.0：页面隐藏/退出学习立即 flush */
-export async function flushProgressCheckpoint(): Promise<StateCheckpointStatus> {
-  await flushStateCheckpoint(createAutoBackupBridge())
+/**
+ * 0.10.0：页面隐藏/退出学习立即 flush。
+ * 0.23.9：用户主动「立即保存进度」传 force=true，绕过 SQLite 写源下的 5 分钟降频，
+ * 避免用户点了保存却看到旧状态。
+ */
+export async function flushProgressCheckpoint(opts: { force?: boolean } = {}): Promise<StateCheckpointStatus> {
+  await flushStateCheckpoint(createAutoBackupBridge(), opts)
   return getStateCheckpointStatus()
 }
 
