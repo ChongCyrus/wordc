@@ -14,6 +14,7 @@ import type {
   PackPhrase,
   SingleContentKind,
 } from './types'
+import { promptSlot } from './prompt-slots.ts'
 
 /** prompt 版本号（写进 momo-pack meta.promptVersion） */
 export const PROMPT_VERSION = 'v1'
@@ -59,13 +60,13 @@ export const PACK_ITEMS_JSON_SCHEMA = `{
 /** system prompt（固定，版本化；CLI 与 App 共用） */
 export function buildSystemPrompt(): string {
   return [
-    `你是英语学习内容编辑（prompt ${PROMPT_VERSION}）。给定一批单词/含义，生成【例句/词组/助记】。`,
+    promptSlot('basic', 'role').replace('v1', PROMPT_VERSION),
     '要求：',
     '1) 只输出严格 JSON（不要 Markdown 代码块/解释/前后缀），schema 见下；',
-    '2) 例句：英文自然、必须包含目标词原形或其变形，附准确中文翻译；每个目标 1–2 条；',
-    '3) 词组：英文短语 + 中文释义；若给定 meaningIndex，词组必须表达该含义；否则给常用义；',
-    '4) 助记：type ∈ {"root","assoc","story"}，text 简洁（≤60 字中文）；',
-    '5) 不得编造生僻义/错误翻译；不得输出已有内容（会提供 existing 计数，尽量换个角度）；',
+    `2) ${promptSlot('basic', 'exampleRule')}`,
+    `3) ${promptSlot('basic', 'phraseRule')}`,
+    `4) ${promptSlot('basic', 'mnemonicRule')}`,
+    `5) ${promptSlot('basic', 'forbidRule')}`,
     '6) 每个目标最多 limit 条；无合适内容则输出空数组；',
     '7) headword 必须与输入 target 的 headword 一致（大小写可不同）；不得输出输入之外的词。',
     'JSON schema:',
@@ -79,15 +80,15 @@ export const PROMPT_VERSION_MNEMONIC = 'v3.0-mnemonic-c'
 /** 助记 system prompt：帮助记住「单词 w → 具体含义 c」的映射（docs/AI-CONTENT-SPEC §3.1） */
 export function buildSystemPromptMnemonic(): string {
   return [
-    `你是英语词汇助记编辑（prompt ${PROMPT_VERSION_MNEMONIC}）。给定一批「单词 + 指定含义 c（含 meaningIndex/词性/中文）」，为每个 c 生成 1 条助记。`,
-    '目标：帮助学习者记住「这个单词 w → 这个具体含义 c」的映射，不是只解释词根。',
+    promptSlot('mnemonic', 'role').replace('v3.0-mnemonic-c', PROMPT_VERSION_MNEMONIC),
+    promptSlot('mnemonic', 'goal'),
     '要求：',
     '1) 只输出严格 JSON（不要 Markdown/解释/前后缀），schema 见下；',
     '2) 每条助记必须同时锚定「单词拼写/发音/构词」+「该 c 的中文含义」：读完能由 w 想起 c；',
-    '3) 允许形式（贴合该词即可，可混合）：①词根/构词拆解 + 一句话桥接到中文含义（如 ad(向)+dress(引导) → 把话引向某人 → 致辞）；②自然谐音/近音；③形象/场景故事（把拼写片段与含义绑定）；④与易混词/同词其它 c 对比；',
-    '4) 禁止：只写词源/词根解释而没有「→ 该 c 中文含义」的桥接；只重复中文释义；与目标 c 无关的通用助记；编造词源；',
+    `3) ${promptSlot('mnemonic', 'allowedForms')}`,
+    `4) ${promptSlot('mnemonic', 'forbidRule')}`,
     '5) 每个输入 target 必须原样返回 headword 与 meaningIndex（1 起，与输入一致），不得串到同词其它 c；',
-    '6) 长度：1–2 句、≤60 字，中文为主，可含英文词根/单词；每个 target 仅 1 条；',
+    `6) ${promptSlot('mnemonic', 'lengthRule')}`,
     '7) 输出 mnemonics type ∈ {"root","assoc","story"}。',
     'JSON schema:',
     PACK_ITEMS_JSON_SCHEMA,
@@ -664,11 +665,11 @@ export interface NcPromptSource {
  */
 export function buildNcSystemPrompt(): string {
   return [
-    `你是考研英语词义编辑（prompt ${PROMPT_VERSION_NC}）。`,
+    promptSlot('nc', 'role').replace('v1.2-nc', PROMPT_VERSION_NC),
     '任务：给定单词 w、它的「生成元（本义/核心义）」以及引申图文字，判断候选中文含义 c 中哪些是 **nc**。',
     '',
     '【用户对 nc 的原始定义（必须严格照此执行）】',
-    NC_DEFINITION_TEXT,
+    promptSlot('nc', 'definition') || NC_DEFINITION_TEXT,
     '',
     '换言之：读者只拿着「生成元」这个含义基点，去读**大多数情形下的真实阅读理解例句（尤其考研）**，',
     '如果**看例句本身也推不出**这个具体含义/指代 → 该 c 是 nc；',
@@ -696,15 +697,7 @@ export function buildNcSystemPrompt(): string {
     '说明：同一生成元下，能靠语境收窄的不标，收窄不了的才标；**不要因为「意思差得远」就标，也不要因为「据说常见」就一律不标**。',
     '',
     '【偏置（很重要，针对实测漏标）】',
-    '1) **默认倾向标 nc**：只有当你能明确指出「靠例句里哪个语境线索收窄到 c」时才判非 nc；',
-    '   找不到这样的线索、或必须预先知道 c 才认得出 → 就判 nc，不要因为「这个义看起来常见」而放过。',
-    '2) 判定依据是**能否从生成元与例句推出**，不是「这个义考不考」「常不常见」。常见义若推不出，同样是 nc。',
-    '3) 拿不准时：判 nc，并在 reason 里写清卡点（例如「只凭 running 无法区分跑步/经营/抽丝」）。',
-    '4) 若某 c 明显不是该词的正确含义（词库错误、挂错短语/派生词），也判 nc。',
-    '5) 候选里若只有 1 个含义，也要按上述流程走一遍再判。',
-    '6) **只凭生成元判定**：如果输入里额外给了「引申图推导段落/逻辑」（把 X 导向 Y → 某含义），',
-    '   那只说明作者写得出推导，**不能**当作「读者看例句就能推出来」的证据；',
-    '   判断依据始终是：真实例句里有没有足够的语境线索。不要因为作者写了推导就判非 nc。',
+    promptSlot('nc', 'biasRule'),
     '',
     '【输出】只输出严格 JSON（不要 Markdown/代码块/解释）：',
     '{"items":[{"index":number,"nc":boolean,"reason":"string","exampleSentence":"string"}]}',
@@ -792,26 +785,19 @@ export interface RareMeaningsPromptSource {
 export function buildRareMeaningsSystemPrompt(includeCoreSenses = false): string {
   if (includeCoreSenses) {
     return [
-      `你是考研英语词义编辑（prompt ${PROMPT_VERSION_RARE_MEANINGS_CORE}）。`,
-      '给定 word 的全部中文含义 c（index/cn/pos）与它的本义集合 coreSenses（index/label/note/origin），',
-      '请分别标出：①属于「考研基本不考 / 不正式 / 不常用」的**实际含义 c**；②属于同类不常考范围的**本义**。',
+      promptSlot('rareMeaningsCore', 'role').replace('v1.1-rare-meanings-core', PROMPT_VERSION_RARE_MEANINGS_CORE),
       '',
       '【判定原则（两者相同）】',
-      '1) **没有就不标，不要为标而标**；全部常用/正式/教材常考 → 对应数组输出空。',
-      '2) 不要标：考研常见义、正式书面义、常用派生义、教材常考本义。',
-      '3) 可标：明显生僻/废弃义、粗俗或极口语义、极窄专业义、词库噪声/错误挂靠。',
+      promptSlot('rareMeaningsCore', 'principle'),
       '4) 只输出严格 JSON（不要 Markdown/代码块/解释）：',
       '{"rareMeaningIndexes":[number],"rareCoreSenseIndexes":[number]}；index 必须来自输入，不得编造；没有就输出空数组。',
     ].join('\n')
   }
   return [
-    `你是考研英语词义编辑（prompt ${PROMPT_VERSION_RARE_MEANINGS}）。`,
-    '给定 word 的全部中文含义 c（index/cn/pos），请标出其中属于「考研基本不考 / 不正式（俚语/口语化过头）/ 不常用（生僻、废弃或仅专业小众）」的含义。',
+    promptSlot('rareMeanings', 'role').replace('v1.0-rare-meanings', PROMPT_VERSION_RARE_MEANINGS),
     '',
     '【判定原则】',
-    '1) **没有就不标，不要为标而标**；全部常用/常用正式义 → 输出空数组。',
-    '2) 不要标：考研常见义、正式书面义、常用派生义、虽然少见但教材常考的义。',
-    '3) 可标：明显生僻/废弃义、粗俗或极口语义、极窄专业义、明显词库噪声/错误挂靠义。',
+    promptSlot('rareMeanings', 'principle'),
     '4) 只输出严格 JSON（不要 Markdown/代码块/解释）：{"rareMeaningIndexes":[number]}；index 必须来自输入 c，不得编造；没有则输出 {"rareMeaningIndexes":[]}。',
   ].join('\n')
 }

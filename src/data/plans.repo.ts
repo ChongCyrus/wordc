@@ -739,11 +739,12 @@ export async function getHomeStudyData(now: number = Date.now()): Promise<HomeSt
   const deckId = settings['data.selectedDeckId'] ?? ''
   const dailyGoal = settings['study.dailyGoal']
   const manualNewWordSource = settings['study.newWordSource'] !== 'auto'
-  const [deck, plan, dueCount] = await Promise.all([
+  const [deck, plan, dueWordIds] = await Promise.all([
     deckId ? db.decks.get(deckId) : Promise.resolve(undefined),
     deckId ? readPlanThroughCache(planIdOf(localDateKey(now), deckId)) : Promise.resolve(null),
-    deckId ? countDueForDeck(deckId, now) : Promise.resolve(0),
+    deckId ? listDueWordIdsForDeck(deckId, now) : Promise.resolve([] as string[]),
   ])
+  const dueCount = dueWordIds.length
   const dayStart = startOfLocalDay(now)
   const logs = deckId
     ? await db.reviewLogs
@@ -751,11 +752,12 @@ export async function getHomeStudyData(now: number = Date.now()): Promise<HomeSt
         .between([deckId, dayStart], [deckId, now], true, true)
         .toArray()
     : []
-  const todayReviewed = new Set(
+  const todayReviewedIds = new Set(
     logs
       .filter((log) => log.longTermUpdate && (log as ReviewLogV2).corrected !== true)
       .map((log) => log.wordId),
-  ).size
+  )
+  const todayReviewed = todayReviewedIds.size
   const remaining = plan ? Math.max(0, plan.wordIds.length - plan.index) : 0
   const breakdown = await computeTodayBreakdown(now, plan ?? null, deckId)
   const dailyReviewCap = plan ? await readPlanReviewCap(plan) : await readDailyReviewCapSetting()
@@ -784,7 +786,22 @@ export async function getHomeStudyData(now: number = Date.now()): Promise<HomeSt
     plan: plan ?? null,
     remaining,
     todayReviewed,
-    overdueLeft: plan?.completedAt != null ? dueCount : 0,
+    /*
+     * 2026-12-04 修复：plan 完成后不能直接用 dueCount 当「还有 N 个到期复习」。
+     *
+     * 原实现 `plan.completedAt != null ? dueCount : 0` 会把**今日已学**的词也算进去
+     * （它们的 dueAt 可能仍 <= now：当天非首次反馈不改 dueAt；或学习日起点导致仍在今天）。
+     * 结果：用户把所有今日任务学完（391/391 100%），首页却显示
+     * 「今日已完成 · 还有 7 个到期复习 / 继续学习（还有 7 个到期复习）」，
+     * 点进去又没有实际要学的内容。
+     *
+     * 修法：overdueLeft = 「到期集合里，今天还没复习过的词数」。
+     * 这样刚学完 → 0 → 正确进入 done 态；真有昨天遗留的逾期词才提示。
+     */
+    overdueLeft:
+      plan?.completedAt != null
+        ? Math.max(0, dueCount - countDueOverlapWithToday(dueWordIds, todayReviewedIds))
+        : 0,
     breakdown,
     plannedReview,
     reviewBacklog,
@@ -792,10 +809,18 @@ export async function getHomeStudyData(now: number = Date.now()): Promise<HomeSt
   }
 }
 
-async function countDueForDeck(deckId: string, now: number): Promise<number> {
+/** 到期词 id 列表（overdueLeft 需要按 id 与今日已学做差集） */
+async function listDueWordIdsForDeck(deckId: string, now: number): Promise<string[]> {
   const db = getDb()
   const states = await db.states.where('deckId').equals(deckId).toArray()
-  return states.filter((state) => isDueState(state, now)).length
+  return states.filter((state) => isDueState(state, now)).map((state) => state.wordId)
+}
+
+/** 到期集合与今日已学的交集大小（用于从 overdueLeft 里扣除） */
+function countDueOverlapWithToday(dueWordIds: readonly string[], todayReviewedIds: ReadonlySet<string>): number {
+  let n = 0
+  for (const id of dueWordIds) if (todayReviewedIds.has(id)) n += 1
+  return n
 }
 
 function isDueState(state: WordState, now: number): boolean {

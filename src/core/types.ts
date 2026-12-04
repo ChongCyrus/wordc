@@ -490,6 +490,12 @@ export type SettingsMap = {
   'ai.maxCostPerRun': number
   /** 全量预生成（大纲全量分片）另用的预算（元，默认 40） */
   'ai.pregenBudget': number
+  /**
+   * 提示词片段覆盖（JSON 字符串，默认 '{}'）。
+   * 形如 {"basic.role":"..."}；未覆盖的槽位使用代码默认值。
+   * 见 src/data/ai/prompt-slots.ts 与设置页「AI 生成 → 各场景提示词」。
+   */
+  'ai.promptOverrides': string
   // —— 数据 ——
   'data.maimemoToken': string // MaiMemo个人 Token（仅本机，D23）
   'data.proxyUrl': string // 本地代理地址（CORS 绕行）

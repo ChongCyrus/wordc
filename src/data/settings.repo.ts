@@ -10,6 +10,7 @@
 
 import type { SettingKey, SettingRecord, SettingsMap } from '../core'
 import { getDb } from './db'
+import { setPromptOverridesCache } from './ai/prompt-slots'
 import { readSettingsThroughCache } from './sqlite-read'
 import { isSqliteAvailable, sqliteHealth, sqliteQuery, sqliteTx } from './native-sqlite'
 import { getIdbCacheMeta, markIdbCacheDirty } from './idb-cache'
@@ -117,6 +118,7 @@ export const SETTINGS_DEFAULTS: AppSettings = {
   'ai.batchSize': 20,
   'ai.maxCostPerRun': 3,
   'ai.pregenBudget': 40,
+  'ai.promptOverrides': '{}',
   // task-80：是否发送 response_format:{type:'json_object'}（部分免费/兼容模型不支持；默认开）
   'ai.jsonMode': true,
 }
@@ -268,6 +270,8 @@ const RULES: Record<SettingKey, Rule> = {
     strictType: true,
   },
   'ai.jsonMode': { kind: 'boolean' },
+  // 提示词覆盖：JSON 字符串；允许空串（= 全部默认）。上限 64KB 防止手滑贴入超长内容。
+  'ai.promptOverrides': { kind: 'string', maxLength: 64 * 1024, allowEmpty: true },
 }
 
 function roundStep(value: number, step: number): number {
@@ -345,6 +349,16 @@ export async function getSettings(): Promise<AppSettings> {
       // 逐 key 赋值（TS 对 union 的索引写入不友好，这里运行时安全）
       ;(settings as Record<string, unknown>)[row.key] = normalized
     }
+  }
+  /*
+   * 2026-12-04：提示词覆盖需要在**同步**的 build*SystemPrompt 里可读，
+   * 因此在这里（settings 的唯一读取出口）把最新值灌进模块级缓存。
+   * getSettings 被所有读设置路径经过，能覆盖启动与设置变更两种情况。
+   */
+  try {
+    setPromptOverridesCache(settings['ai.promptOverrides'])
+  } catch {
+    /* 缓存注入失败不影响设置读取 */
   }
   return settings
 }

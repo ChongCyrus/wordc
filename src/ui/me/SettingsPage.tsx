@@ -27,6 +27,7 @@ import {
 } from '../../app/hooks/newWordOrder'
 import { NewWordOrderSetting } from './NewWordOrderSetting'
 import { AiSettingsSection } from './AiSettingsSection'
+import { PromptSettingsSection } from './PromptSettingsSection'
 import {
   readGenerativeSettings,
   saveGenerativeSettings,
@@ -757,6 +758,9 @@ export default function SettingsPage() {
 
       <SectionBand title="AI 扩充（可选）" />
       <AiSettingsSection />
+
+      <SectionBand title="各场景提示词" />
+      <PromptSettingsSection />
 
       <SectionBand title="数据" />
       <div className="mm-list">
