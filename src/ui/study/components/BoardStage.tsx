@@ -1,6 +1,7 @@
 import { useRef } from 'react'
 import { WordHead } from './WordHead'
 import { HighlightedText } from './HighlightedText'
+import { CoreFormula } from './CoreFormula'
 import type { ExampleView } from './types'
 
 export interface BoardMeaningHint {
@@ -31,6 +32,10 @@ export interface BoardStageProps {
   onSpeak: () => void
   /** 整屏点击 → 进入注释面 */
   onNext: () => void
+  /** 2026-12-06：白板面「回忆技巧」复选框勾选态 */
+  showRecallFormula?: boolean
+  /** 切换勾选（不传则不显示复选框，保持旧行为） */
+  onToggleRecallFormula?: (next: boolean) => void
 }
 
 /**
@@ -51,6 +56,8 @@ export function BoardStage({
   speaking = false,
   onSpeak,
   onNext,
+  showRecallFormula = false,
+  onToggleRecallFormula,
 }: BoardStageProps) {
   const firedRef = useRef(false)
   const visibleExamples = examples.slice(0, Math.max(0, Math.min(3, exampleCount)))
@@ -75,7 +82,26 @@ export function BoardStage({
         }
       }}
     >
+      {/* 2026-12-06 用户需求：右上角「回忆技巧」复选框；stopPropagation 避免触发整屏进入注释面 */}
+      {onToggleRecallFormula ? (
+        <label
+          className="board-recall-toggle"
+          onClick={(event) => event.stopPropagation()}
+          onKeyDown={(event) => event.stopPropagation()}
+        >
+          <input
+            type="checkbox"
+            className="board-recall-toggle__box"
+            checked={showRecallFormula}
+            onChange={(event) => onToggleRecallFormula(event.target.checked)}
+            aria-label="回忆技巧"
+          />
+          <span className="board-recall-toggle__text">回忆技巧</span>
+        </label>
+      ) : null}
       <div className="board-main">
+        {/* 2026-12-06 用户需求：勾选后显示公式（卡片内顶部） */}
+        {showRecallFormula ? <CoreFormula label="记忆/回忆公式：" /> : null}
         <WordHead
           headword={headword}
           phonetic={showPhonetic ? phonetic : undefined}

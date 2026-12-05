@@ -443,6 +443,20 @@ export type SettingsMap = {
    */
   'derivation.excludeRareMeanings': boolean
   /**
+   * 2026-12-06 用户需求：引申图生成的输入集合。
+   * 'meanings'（默认）= 按全部中文含义 c 生成（现状）；
+   * 'coreSenses' = 按本义集合 coreSenses 生成（生成元更贴近词根本义）。
+   */
+  'derivation.sourceSet': 'meanings' | 'coreSenses'
+  /** 2026-12-06 用户需求：白板面是否显示「回忆技巧」公式（默认关） */
+  'board.showRecallFormula': boolean
+  /**
+   * 2026-12-06 用户需求：一键完整流程的第②步（生成引申图）遇到已有内容时是否覆盖。
+   * false（默认）= 保留旧行为「已有内容则跳过」，避免覆盖手工编辑；
+   * true = 重新生成并覆盖。
+   */
+  'derivation.pipelineOverwrite': boolean
+  /**
    * 0.23.2：一键标 nc 时是否把引申图的推导段落（各「• … → 含义」与「逻辑：…」）一起发给 AI。
    * 默认 **false**：只发「生成元/本义核心义」，避免模型看到现成推导后判「能推断」导致漏标。
    */

@@ -236,16 +236,50 @@ export const PROMPT_SCENES: PromptSceneSpec[] = [
     key: 'derivationMap',
     label: '引申图生成',
     hint: '生成「生成元 → 各含义」的映射关系图',
-    version: 'v1.4-derivation-map',
+    version: 'v1.5-derivation-map',
     slots: [
-      { key: 'role', label: '角色设定', hint: '告诉模型它是什么角色', defaultValue: '' },
+      {
+        key: 'role',
+        label: '角色与任务',
+        hint: '告诉模型它是什么角色、要产出什么',
+        defaultValue:
+          '你是英语词义结构编辑（prompt v1.5-derivation-map）。给定一个单词和它的全部中文含义 c，请根据这些信息归纳一个最能统一解释它们的「生成元」（最共性、最底层的本义/动作/意象），并说明如何按作用对象、使用场景、词性、抽象层级引申出各个实际含义。',
+        multiline: true,
+        maxLength: 600,
+      },
+      {
+        key: 'coreSentence',
+        label: '核心句',
+        hint: '一句话说明引申的本质',
+        defaultValue:
+          '【核心句】本义是一个动作或意象；引申义是它在不同对象、场景、词性、抽象层级上的投影。',
+      },
+      {
+        key: 'meaningFormat',
+        label: '含义书写格式（重要）',
+        hint: '控制 mermaid/text 里每个含义的呈现格式。注意两层括号不同（Mermaid 语法限制）',
+        defaultValue:
+          '【含义书写格式（硬性）】每个含义都要带词性前缀，但**两层写法不同**：\n· text 部分（纯 Markdown）：用半角方括号，形如 `- [v.] 分配`、`- [n.] 分派安置`。\n· mermaid 部分（Mermaid mindmap 语法）：**必须**用全角方括号「【】」，形如 `【v.】分配`、`【n.】分派安置`。**严禁**在 mermaid 节点里写半角 `[`/`]`——那是 Mermaid 的节点形状语法，会导致整张图解析失败（SPACELIST 报错）。\n词性取值：取输入里该含义的 pos（v./n./adj./adv. 等）；输入未给词性时按词义合理判断，不得编造与词义矛盾的值。',
+        multiline: true,
+        maxLength: 1000,
+      },
+      {
+        key: 'sceneHighlight',
+        label: '场景词高亮（重要）',
+        hint: '控制分组里「场景词」的强调写法。注意：text 支持加粗，mermaid 不支持（只能纯文本）',
+        defaultValue:
+          '【场景词高亮（硬性）】分组里用于区分的那个**具体场景词**（例如「资源与任务」「位置或地点」「人」「时间」）要做强调，并**前后各加一个空格**隔开，便于一眼看到：\n· text 部分（支持 Markdown）：用加粗包裹场景词，形如 `- 作用对象为 **资源与任务** → [v.] 分配`。只加粗场景词本身，不要加粗「作用对象为」这类连接词，也不要加粗整行。\n· mermaid 部分（不支持 Markdown/HTML，加粗标记会显示成星号）：**不要**在节点文字里写 `**`；改为把场景词单独作为一个子节点分支，把它与含义节点分开，让它在图上独立可见。例如：分组节点「作用对象」下再分出「资源与任务」「位置或地点」两个分支。',
+        multiline: true,
+        maxLength: 1200,
+      },
       {
         key: 'forbidRule',
         label: '禁止事项',
-        hint: '如禁止只给标签不给推导、禁止空泛',
-        defaultValue: '',
+        hint: '明确不要做的写法',
+        defaultValue:
+          '若发现某个 c 不是该 w 的正确含义（例如词库错误、把短语/派生词的含义挂错），**不要为它硬凑引申**：直接从 text/mermaid 中省略该 c，不要编造；也不必覆盖输入的全部 c。不要编造输入之外的含义/词性；不要输出空图；不确定的词源不要编造，退回意象并注明「（非词根词缀，按词源/意象）」。',
         multiline: true,
-        maxLength: 500,
+        maxLength: 600,
       },
     ],
   },

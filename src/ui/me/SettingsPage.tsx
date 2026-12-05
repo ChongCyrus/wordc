@@ -618,6 +618,41 @@ export default function SettingsPage() {
             />
           }
         />
+        <SettingRow
+          label="一键流程覆盖已有引申图"
+          hint="关（默认）：一键完整流程遇到已有引申图会跳过，保护你手工编辑的内容；开：重新生成并覆盖"
+          control={
+            <Switch
+              label="一键完整流程覆盖已有引申图"
+              checked={s['derivation.pipelineOverwrite'] === true}
+              onChange={(checked) => void patch({ 'derivation.pipelineOverwrite': checked })}
+            />
+          }
+        />
+        <SettingRow
+          label="引申图生成依据"
+          hint="含义集合：按全部中文含义归纳生成元（默认）。本义集合：按本义 coreSenses 归纳生成元，更贴近词根本义，再映射到各含义"
+          control={
+            <div className="mm-seg" role="group" aria-label="引申图生成依据">
+              <button
+                type="button"
+                className={`mm-seg-btn${(s['derivation.sourceSet'] ?? 'meanings') === 'meanings' ? ' is-active' : ''}`}
+                aria-pressed={(s['derivation.sourceSet'] ?? 'meanings') === 'meanings'}
+                onClick={() => void patch({ 'derivation.sourceSet': 'meanings' })}
+              >
+                含义集合
+              </button>
+              <button
+                type="button"
+                className={`mm-seg-btn${s['derivation.sourceSet'] === 'coreSenses' ? ' is-active' : ''}`}
+                aria-pressed={s['derivation.sourceSet'] === 'coreSenses'}
+                onClick={() => void patch({ 'derivation.sourceSet': 'coreSenses' })}
+              >
+                本义集合
+              </button>
+            </div>
+          }
+        />
       </div>
 
       <SectionBand title="生成式记忆" />

@@ -31,7 +31,8 @@ function providerReturning(text: string): LlmProvider & { calls: unknown[] } {
 
 describe('task-148/F8：AI 生成元→含义引申图', () => {
   it('prompt 版本 + 成功解析 rootLabel/mermaid/text；输入 c 全部进入 user prompt', async () => {
-    expect(PROMPT_VERSION_DERIVATION_MAP).toBe('v1.4-derivation-map')
+    // 2026-12-05：v1.5 新增「[词性] 含义」格式 + 场景词高亮要求（用户需求）
+    expect(PROMPT_VERSION_DERIVATION_MAP).toBe('v1.5-derivation-map')
     const provider = providerReturning(JSON.stringify({
       rootLabel: '装载',
       mermaid: 'mindmap\n  root((装载))\n    收费\n    充电\n    指控',

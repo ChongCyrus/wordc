@@ -473,12 +473,20 @@ export function buildSemanticsRepairPromptV4(previousUserPrompt: string, errorSu
 
 // ============ Prompt F8：生成元 → 含义 引申图（task-148/159） ============
 
-export const PROMPT_VERSION_DERIVATION_MAP = 'v1.4-derivation-map'
+export const PROMPT_VERSION_DERIVATION_MAP = 'v1.5-derivation-map'
 
 /** F8 输入：word + 全部 c（task-159：不再发送 coreSenses/本义集合） */
 export interface DerivationMapSource {
   word: string
+  /** 含义集合（默认输入） */
   meanings: Array<{ index: number; cn: string; pos?: string }>
+  /**
+   * 2026-12-06 用户需求：按本义集合生成时的输入。
+   * 传了且 mode='coreSenses' 时，AI 以本义为一等公民归纳生成元并据此分组。
+   */
+  coreSenses?: Array<{ index: number; label: string; gloss?: string }>
+  /** 'meanings'（默认）/ 'coreSenses' */
+  sourceSet?: 'meanings' | 'coreSenses'
 }
 
 /**
@@ -583,10 +591,13 @@ export const DERIVATION_MAP_EXAMPLES = `## 示例格式
 /** F8 system prompt：仿照示例，从单词+全部 c 归纳生成元，按对象/场景/词性/抽象层级引申 */
 export function buildDerivationMapSystemPrompt(): string {
   return [
-    `你是英语词义结构编辑（prompt ${PROMPT_VERSION_DERIVATION_MAP}）。给定一个单词和它的全部中文含义 c，`,
-    '请根据这些信息归纳一个最能统一解释它们的「生成元」（最共性、最底层的本义/动作/意象），并说明如何按作用对象、使用场景、词性、抽象层级引申出各个实际含义。',
+    promptSlot('derivationMap', 'role').replace('v1.5-derivation-map', PROMPT_VERSION_DERIVATION_MAP),
     '',
-    '【核心句】本义是一个动作或意象；引申义是它在不同对象、场景、词性、抽象层级上的投影。',
+    promptSlot('derivationMap', 'coreSentence'),
+    '',
+    // 2026-12-05 新增：含义格式 + 场景词高亮（两条硬性排版要求）
+    promptSlot('derivationMap', 'meaningFormat'),
+    promptSlot('derivationMap', 'sceneHighlight'),
     '',
     '【生成元取法（最高优先级，务必遵守）】',
     'A) **优先用「词根词缀拼接法」得到生成元**：先把单词拆成 前缀 / 词根 / 后缀，逐段给出含义，再把它们拼成一句可理解的「本义/核心义」。',
@@ -602,7 +613,7 @@ export function buildDerivationMapSystemPrompt(): string {
     '',
     '【硬性要求】',
     '1) 生成元是归纳性解释，不要求唯一标准答案；有可靠词源时可参考词源，但不要声称官方定义；不确定不要编造。',
-    '2) 若发现某个 c 不是该 w 的正确含义（例如词库错误、把短语/派生词的含义挂错），**不要为它硬凑引申**：直接从 text/mermaid 中省略该 c，不要编造；也不必覆盖输入的全部 c。',
+    `2) ${promptSlot('derivationMap', 'forbidRule')}`,
     '3) text 必须**仿照下方示例格式**：先写「本义/核心义：生成元」，再按分组列出实际含义（每组注明引申依据：作用对象/使用场景/词性/抽象程度），最后写「逻辑：…」一句总结。',
     '4) mermaid 必须**镜像 text 的层级**：根节点=生成元；一级节点=对象/场景/词性/抽象层级分组；二级节点=中文含义（可带英文搭配）。不要把所有 c 平铺成无分组的一层。',
     '',
@@ -622,6 +633,38 @@ export function buildDerivationMapSystemPrompt(): string {
 
 /** F8 user prompt：只发 word + meanings（不发送本义集合） */
 export function buildDerivationMapUserPrompt(source: DerivationMapSource): string {
+  const byCoreSenses = source.sourceSet === 'coreSenses' && (source.coreSenses?.length ?? 0) > 0
+  if (byCoreSenses) {
+    const senses = source.coreSenses ?? []
+    return [
+      `word = ${source.word}`,
+      '【本次以「本义集合」为生成依据】',
+      'coreSenses（全部本义；index 从 1 起）：',
+      JSON.stringify(senses.map((sense) => ({ index: sense.index, label: sense.label, ...(sense.gloss ? { gloss: sense.gloss } : {}) }))),
+      `meanings（全部中文含义 c；index 从 1 起；仅用于建立映射，不要另起一套生成元）：`,
+      JSON.stringify(source.meanings.map((meaning) => ({ index: meaning.index, cn: meaning.cn, ...(meaning.pos ? { pos: meaning.pos } : {}) }))),
+      '',
+      '【本义模式的结构约束（最高优先级，务必遵守）】**图的终点（叶子节点）必须是本义集合里的本义，不是中文含义 c。**',
+      '正确结构（从上到下）：',
+      '  根节点 = 生成元（本义/核心义的整体表述）',
+      '  → 中间层 = 区分的依据：作用对象 / 使用场景 / 词性 / 抽象层级（这些是**过路节点**，不是终点）',
+      '  → 叶子节点 = coreSenses 里的一个本义（用【】包住本义序号，形如「本义一」「本义二」，或直接写该本义的 label）',
+      '错误结构（禁止）：把中文含义 c 当叶子节点挂上去（例如「【v.】使通风」这种是含义，不是本义）。',
+      '含义 c 的作用：仅用于在 text 里说明「这个本义对应哪几个实际含义」，**不要出现在 mermaid 的叶子节点位置上**。',
+      '',
+      '具体要求：',
+      '1) mermaid 的每个叶子节点都必须能对应到 coreSenses 中的某一项（label 逐字一致，或写「本义N」并保证 N 在 coreSenses 范围内）。',
+      '2) 若某个 coreSense 无法从生成元顺理成章推出，仍要作为叶子节点出现，但其父层要写明阻碍（如「需特定语境」「语义已漂移」），不得省略。',
+      '3) 中间层节点只写「作用对象为 **X** 」/「使用场景为 **Y** 」/「抽象层级为 **Z** 」这类依据短语，不要把含义写进中间层。',
+      '4) text 部分：仍然按「本义/核心义 + 分组的实际含义（带词性）」写，用于给人读含义映射；但**mermaid 图与 text 结构不必逐层镜像**——mermaid 表达「生成元→依据→本义」，text 表达「本义→各中文含义」。',
+      '5) lines 仍按 text 的「- 」行给出 {text, meaningIndexes}，index 来自上面 meanings（不是 coreSenses）。',
+      '',
+      '6) 生成元仍**从 coreSenses 归纳生成元**（本义是该词最底层来源，优先级高于单个中文含义），不得改用含义反推生成元。',
+      '7) lines 的 meaningIndexes **索引来自上面 meanings，不是 coreSenses**——这是两套编号，混用会让映射错位。',
+      '',
+      '输出仍是 {rootLabel,mermaid?,text?,lines?}；mermaid 用 mindmap 或 flowchart LR。',
+    ].join('\n')
+  }
   return [
     `word = ${source.word}`,
     'meanings（全部 c；index 从 1 起；若发现某个 c 不属于该词，可省略不引申）：',

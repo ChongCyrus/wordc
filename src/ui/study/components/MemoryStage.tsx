@@ -1,3 +1,4 @@
+import { CoreFormula } from './CoreFormula'
 import { DerivationChain, type DerivationChainView } from './DerivationChain'
 import { RootProcessDetails } from './RootProcessDetails'
 import { UserMnemonicLine, UserNoteLine } from './UserContent'
@@ -163,6 +164,8 @@ export function MemoryStage({
           ) : null}
         </div>
       ) : null}
+      {/* 2026-12-05：w-c 页顶部显示核心公式（紧凑版） */}
+      {showCardMeaning ? <CoreFormula variant="compact" /> : null}
       {showCardMeaning && (rootLabel || isNc) ? (
         <div className="wc-root-row">
           {rootLabel ? <span className="wc-root-label">生成元：{rootLabel}</span> : null}

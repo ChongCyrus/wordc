@@ -197,7 +197,14 @@ describe('0.23.5 · Mermaid 源码层标记（修「节点只剩 [nc]、含义�
       fileURLToPath(new URL('../../src/ui/study/components/DerivationPanel.tsx', import.meta.url)),
       'utf8',
     )
-    expect(panel).toContain('markMermaidSource(raw, ncLabels).source')
+    // 2026-12-06：链路变为 sanitize（修 mindmap 半角[]语法冲突）→ mark → render。
+    // 语义不变：仍是「渲染前在源码层标记」，故断言两条都要在，且 mark 在 render 之前。
+    expect(panel).toContain('sanitizeMermaidSource(raw).source')
+    expect(panel).toContain('markMermaidSource(sanitized, ncLabels).source')
+    const sanitizeIdx = panel.indexOf('sanitizeMermaidSource(raw).source')
+    const markIdx = panel.indexOf('markMermaidSource(sanitized, ncLabels).source')
+    expect(sanitizeIdx).toBeGreaterThan(0)
+    expect(markIdx, 'mark 必须在 sanitize 之后').toBeGreaterThan(sanitizeIdx)
     // 渲染后插文字的老做法必须移除（否则节点被裁）
     expect(panel).not.toContain('markMermaidSvgString(rendered.svg')
   })

@@ -85,6 +85,12 @@ export const SETTINGS_DEFAULTS: AppSettings = {
   'derivation.markdown': true,
   // 0.22.0：AI 生成引申图默认不把「不常考」含义发给模型（默认开）
   'derivation.excludeRareMeanings': true,
+  // 2026-12-06：引申图生成输入集合（含义集合 / 本义集合）
+  'derivation.sourceSet': 'meanings',
+  // 2026-12-06：白板面「回忆技巧」公式（默认关）
+  'board.showRecallFormula': false,
+  // 2026-12-06：一键流程是否覆盖已有引申图（默认不覆盖，保护手工编辑）
+  'derivation.pipelineOverwrite': false,
   // 0.23.2：一键标 nc 默认**只发**生成元那一段（不发推导段落/逻辑），避免看到现成推导而漏标
   'derivation.ncSendDerivationDetail': false,
   // task-187：右页滑动手势灵敏度（1=1:1；0.2–3.0）
@@ -212,6 +218,9 @@ const RULES: Record<SettingKey, Rule> = {
   'board.showMeaningPhrases': { kind: 'boolean' },
   'derivation.markdown': { kind: 'boolean' },
   'derivation.excludeRareMeanings': { kind: 'boolean' },
+  'derivation.sourceSet': { kind: 'enum', values: ['meanings', 'coreSenses'] },
+  'board.showRecallFormula': { kind: 'boolean' },
+  'derivation.pipelineOverwrite': { kind: 'boolean' },
   'derivation.ncSendDerivationDetail': { kind: 'boolean' },
   'derivation.swipeSensitivity': { kind: 'number', min: 0.2, max: 3, step: 0.1 },
   'memory.totalRepeats': { kind: 'number', min: 1, max: 10, step: 1 },

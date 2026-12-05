@@ -24,8 +24,8 @@ beforeEach(async () => {
 })
 
 describe('设置项默认值（SPEC §5，AC4）', () => {
-  it('全部设置 key 与其默认值（59 项：含 0.23.2 nc 是否发推导段落 + 2026-12-04 ai.promptOverrides）', async () => {
-    expect(SETTING_KEYS).toHaveLength(59)
+  it('全部设置 key 与其默认值（62 项：含 0.23.2 nc 是否发推导段落 + 2026-12-04 ai.promptOverrides + 2026-12-06 derivation.sourceSet + pipelineOverwrite）', async () => {
+    expect(SETTING_KEYS).toHaveLength(62)
     const settings = await getSettings()
     expect(settings['study.dailyGoal']).toBe(30)
     expect(settings['board.exampleCount']).toBe(2)

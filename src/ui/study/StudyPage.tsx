@@ -42,6 +42,28 @@ import { readDerivationMarkdown } from './lib/derivation-markdown'
 import { mergeGeneratedDerivation } from './lib/derivation-map'
 import { generativeMeaningsForStage3 } from './lib/generative-meanings'
 import type { DerivationMapContent } from './components/types'
+
+/**
+ * 2026-12-06 用户需求：按设置决定引申图生成依据（含义集合 / 本义集合）。
+ * 返回要发给 generateDerivationMap 的额外字段，避免三处调用点各写一遍。
+ */
+function derivationSourceSetOf(
+  settings: Record<string, unknown> | null | undefined,
+  coreSenses: Array<{ label: string; note?: string; origin?: string }> | null | undefined,
+): { sourceSet: 'meanings' | 'coreSenses'; coreSenses?: Array<{ index: number; label: string; gloss?: string }> } {
+  const chosen = settings?.['derivation.sourceSet'] === 'coreSenses' ? 'coreSenses' : 'meanings'
+  // 没有本义数据时自动回退含义集合，避免发出空输入
+  if (chosen !== 'coreSenses' || !coreSenses?.length) return { sourceSet: 'meanings' }
+  return {
+    sourceSet: 'coreSenses',
+    coreSenses: coreSenses.map((sense, i) => ({
+      index: i + 1, // coreSenses 无 index 字段，按位置从 1 起
+      label: sense.label,
+      ...(sense.note ? { gloss: sense.note } : {}),
+    })),
+  }
+}
+
 import type { UserMnemonicType } from './components/types'
 import { applyDailyGoalChange } from '../../app/hooks/useDailyGoal'
 import {
@@ -82,6 +104,7 @@ import {
   getPartTotals,
   recordPartClick,
   recordPartEncounters,
+  getEffectiveContent,
 } from '../../data'
 import { aiErrorMessage } from '../../app/hooks/aiUi'
 import { useSettings } from '../../app/hooks/useSettings'
@@ -158,7 +181,7 @@ export default function StudyPage() {
     tempRecordMode,
     tempAutoRequeue,
   })
-  const { settings: appSettings } = useSettings()
+  const { settings: appSettings, update: updateAppSettings } = useSettings()
   const markRareCoreSenses = appSettings?.['study.markRareCoreSenses'] !== false
   const hideRareBlocks = appSettings?.['study.hideRareBlocks'] !== false
   const { session, settings, stage, actions } = study
@@ -1132,18 +1155,29 @@ export default function StudyPage() {
           const hasContent = Boolean(
             existing && (existing.rootLabel?.trim() || existing.text?.trim() || existing.mermaid?.trim()),
           )
-          if (hasContent) {
+          // 2026-12-06：按设置决定是否覆盖已有引申图（默认不覆盖，保护手工编辑）
+          const overwrite = appSettings?.['derivation.pipelineOverwrite'] === true
+          if (hasContent && !overwrite) {
             generatedRootRef.current = ncRootSourceOf(existing, {
               includeDerivationDetail: appSettings?.['derivation.ncSendDerivationDetail'] === true,
             })
-            return { ok: true, skipped: true, message: '引申图：已有内容，未覆盖' }
+            return { ok: true, skipped: true, message: '引申图：已有内容，未覆盖（可在设置里允许覆盖）' }
           }
           const sources = derivationMeaningsOf(
             { meanings: current.word.meanings, rareMeaningIds },
             { excludeRare: appSettings?.['derivation.excludeRareMeanings'] !== false },
           ).meanings
+          // 2026-12-06：按设置决定生成依据；本义集合需按 wordId 取 effective content
+          const batchCoreSenses =
+            appSettings?.['derivation.sourceSet'] === 'coreSenses'
+              ? (await getEffectiveContent(wordId).catch(() => null))?.coreSenses
+              : undefined
           const generated = await generateDerivationMap(
-            { word: current.word.headword, meanings: sources },
+            {
+              word: current.word.headword,
+              meanings: sources,
+              ...derivationSourceSetOf(appSettings, batchCoreSenses),
+            },
             config,
           )
           const saved = await saveDerivationMap(wordId, {
@@ -1274,6 +1308,8 @@ export default function StudyPage() {
             speaking={speaking}
             onSpeak={handleSpeak}
             onNext={() => void actions.boardTap()}
+            showRecallFormula={appSettings?.['board.showRecallFormula'] === true}
+            onToggleRecallFormula={(next) => void updateAppSettings({ 'board.showRecallFormula': next })}
           />
         ) : null}
 
@@ -1877,6 +1913,7 @@ export default function StudyPage() {
                     {
                       word: session.word.headword,
                       meanings,
+                      ...derivationSourceSetOf(appSettings, study.coreSenses),
                     },
                     config,
                   )
@@ -1991,6 +2028,13 @@ export default function StudyPage() {
           open={generativeOpen}
           word={session.word.headword}
           rootLabel={derivationContents[session.word.wordId]?.rootLabel}
+          partStats={partStats}
+          onPartClick={markPartUnfamiliar}
+          rootParts={
+            rootEtymology && Array.isArray((rootEtymology as { parts?: unknown }).parts)
+              ? (rootEtymology as { parts: Array<{ type: string; text: string; meaning: string }> }).parts
+              : undefined
+          }
           text={derivationContents[session.word.wordId]?.text}
           mermaid={derivationContents[session.word.wordId]?.mermaid}
           showMermaid={generativeSettings.showMermaid}
@@ -2118,6 +2162,7 @@ export default function StudyPage() {
                 const result = await generateDerivationMap(
                   {
                     word: session.word.headword,
+                    ...derivationSourceSetOf(appSettings, study.coreSenses),
                     meanings: derivationMeaningsOf(
                       { meanings: session.word.meanings, rareMeaningIds },
                       { excludeRare: appSettings?.['derivation.excludeRareMeanings'] !== false },

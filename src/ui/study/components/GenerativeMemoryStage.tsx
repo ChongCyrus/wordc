@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react'
 import { subTapAfterTap } from '../../../core'
 import { MermaidPreview } from './DerivationPanel'
+import { CoreFormula } from './CoreFormula'
+import { normalizePartKey } from './RootEtymologyCard'
 import { MarkdownText } from './DerivationMarkdown'
 
 export interface GenerativeMeaningView {
@@ -68,6 +70,14 @@ export interface GenerativeMemoryStageProps {
   /** 一键标 nc 不可用原因（无引申图时按钮置灰 + title） */
   ncUnavailableReason?: string | null
   onClose: () => void
+  /**
+   * 2026-12-06 需求5：阶段1 也可点击词根缀计入不熟悉度（与注释面同一份数据、同步）。
+   * 不传则不渲染可点击列表（保持旧行为）。
+   */
+  partStats?: Record<string, { clicks: number; encounters: number }>
+  onPartClick?: (key: string) => void
+  /** 词根缀明细（来自 Word.rootEtymology.parts）；有才渲染列表 */
+  rootParts?: Array<{ type: string; text: string; meaning: string }>
   /** 测试/调试：直接进入某阶段（默认 1） */
   initialPhase?: GenerativePhase
 }
@@ -114,6 +124,9 @@ export function GenerativeMemoryStage({
   ncMarkBusy = false,
   ncUnavailableReason = null,
   onClose,
+  partStats,
+  onPartClick,
+  rootParts,
   initialPhase = 1,
 }: GenerativeMemoryStageProps) {
   const [phase, setPhase] = useState<GenerativePhase>(initialPhase)
@@ -329,6 +342,39 @@ export function GenerativeMemoryStage({
                   <div className="mm-caption">请点击 AI 生成或「编辑引申图」</div>
                 )}
               </div>
+              {/* 2026-12-06 需求5：阶段1 也可点击词根缀计入不熟悉度（与注释面同步） */}
+              {rootParts && rootParts.length > 0 && onPartClick ? (
+                <div className="generative-root-parts" data-testid="generative-root-parts">
+                  {rootParts.map((part) => {
+                    const key = normalizePartKey(part.type, part.text)
+                    const stat = partStats?.[key]
+                    const typeLabel =
+                      part.type === 'prefix' ? '前缀' : part.type === 'root' ? '词根' : part.type === 'suffix' ? '后缀' : '其他'
+                    return (
+                      <button
+                        type="button"
+                        key={key}
+                        className="generative-root-part"
+                        data-testid={`generative-root-part-${key}`}
+                        data-clicks={stat?.clicks ?? 0}
+                        aria-label={`标记 ${part.text} 不熟悉`}
+                        onClick={() => onPartClick(key)}
+                      >
+                        <span className="generative-root-part-type">{typeLabel}</span>
+                        <span className="generative-root-part-text">{part.text}</span>
+                        <span className="generative-root-part-meaning">{part.meaning}</span>
+                        {stat && stat.clicks > 0 ? (
+                          <span className="generative-root-part-count">{stat.clicks}</span>
+                        ) : null}
+                      </button>
+                    )
+                  })}
+                  <div className="mm-caption">轻触词根缀可标记不熟悉（与注释面同步）</div>
+                </div>
+              ) : null}
+
+              {/* 2026-12-05：引申图上方居中显示核心公式 */}
+              <CoreFormula />
               {showMermaid ? <MermaidPreview
                 source={shownMermaid ?? ''}
                 ncLabels={effectiveNcLabels}

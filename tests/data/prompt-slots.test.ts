@@ -18,7 +18,7 @@ import {
   setPromptOverridesCache,
   slotStorageKey,
 } from '../../src/data/ai/prompt-slots'
-import { buildSystemPrompt, buildSystemPromptMnemonic, buildNcSystemPrompt, buildRareMeaningsSystemPrompt } from '../../src/data/ai/prompts'
+import { buildSystemPrompt, buildSystemPromptMnemonic, buildNcSystemPrompt, buildRareMeaningsSystemPrompt, buildDerivationMapSystemPrompt } from '../../src/data/ai/prompts'
 
 beforeEach(() => setPromptOverridesCache('{}'))
 
@@ -29,6 +29,7 @@ describe('槽位默认值必须真的进入 prompt', () => {
     ['nc', buildNcSystemPrompt],
     ['rareMeanings', () => buildRareMeaningsSystemPrompt(false)],
     ['rareMeaningsCore', () => buildRareMeaningsSystemPrompt(true)],
+    ['derivationMap', buildDerivationMapSystemPrompt],
   ]
 
   for (const [sceneKey, build] of cases) {
@@ -180,5 +181,43 @@ describe('AI 标记不常考：两个变体必须走各自的槽位', () => {
     expect(core?.label).toContain('含义 + 本义')
     expect(plain?.slots.length).toBe(2)
     expect(core?.slots.length).toBe(2)
+  })
+})
+
+describe('引申图 prompt：含义格式 + 场景词高亮（2026-12-05 用户需求）', () => {
+  it('含义格式：text 用半角[]、mermaid 用全角【】（2026-12-06 修 SPACELIST）', () => {
+    setPromptOverridesCache('{}')
+    const text = buildDerivationMapSystemPrompt()
+    // text 层：半角方括号（Markdown 渲染无冲突）
+    expect(text).toContain('[v.]')
+    // mermaid 层：必须全角，且明确禁止半角（半角在 mindmap 里是节点形状语法）
+    expect(text).toContain('【v.】')
+    expect(text).toContain('SPACELIST')
+    expect(text).toContain('严禁')
+  })
+
+  it('场景词高亮：text 用加粗、mermaid 用纯文本（按真实渲染能力）', () => {
+    setPromptOverridesCache('{}')
+    const text = buildDerivationMapSystemPrompt()
+    // text 层支持 markdown 加粗
+    expect(text).toContain('**资源与任务**')
+    expect(text).toContain('前后各加一个空格')
+    // mermaid 层明确禁止写星号（否则图上会显示字面 **）
+    expect(text).toContain('不支持 Markdown/HTML')
+    expect(text).toContain('不要**在节点文字里写')
+  })
+
+  it('版本号已升到 v1.5', () => {
+    setPromptOverridesCache('{}')
+    expect(buildDerivationMapSystemPrompt()).toContain('v1.5-derivation-map')
+  })
+
+  it('两条格式要求可被用户覆盖', () => {
+    const k1 = slotStorageKey('derivationMap', 'meaningFormat')
+    const k2 = slotStorageKey('derivationMap', 'sceneHighlight')
+    setPromptOverridesCache(JSON.stringify({ [k1]: '我的格式A', [k2]: '我的高亮B' }))
+    const text = buildDerivationMapSystemPrompt()
+    expect(text).toContain('我的格式A')
+    expect(text).toContain('我的高亮B')
   })
 })

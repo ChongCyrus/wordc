@@ -10,6 +10,7 @@ import {
   highlightNcNodesInSvg,
   markLineWithNc,
   markMermaidSource,
+  sanitizeMermaidSource,
 } from '../lib/nc-visual'
 
 export interface DerivationPanelProps {
@@ -114,7 +115,9 @@ export function MermaidPreview({
     const raw = source.trim()
     if (!raw) return
     // 0.23.5：**渲染前**在源码里加 nc 标记（渲染后插文字会被 Mermaid 布局裁掉）
-    const code = markMermaidSource(raw, ncLabels).source
+    // 2026-12-06 P0 防御：先把 mindmap 里的半角词性方括号换成全角，避免 SPACELIST 解析失败
+    const sanitized = sanitizeMermaidSource(raw).source
+    const code = markMermaidSource(sanitized, ncLabels).source
     void (async () => {
       try {
         const mod = (await import(/* @vite-ignore */ 'mermaid')) as {

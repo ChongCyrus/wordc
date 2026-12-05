@@ -218,3 +218,36 @@ export function markMermaidSource(
   })
   return { source: lines.join('\n'), marked }
 }
+
+/**
+ * Mermaid 源码安全性清洗（2026-12-06，P0 防御）
+ *
+ * 背景：mindmap 里半角 `[` `]` 是**节点形状语法**。若 AI 按 text 层习惯在节点里写
+ * 「[n.] 口渴」，Mermaid 会解析成「矩形节点 + 内容 `n.] 口渴`」→ 括号不配对 →
+ * `SPACELIST` 语法错误 → **整张图渲染失败**（用户看到红字报错）。
+ *
+ * prompt 已要求 mermaid 层用全角【】，但模型不一定听话；这里做夹层兜底：
+ * 把 mindmap 缩进行里「词性样式的半角方括号」替换成全角，保证渲染不因格式挂掉。
+ *
+ * 只处理符合 `[v.]`/`[n.]`/`[adj.]` 等**词性标记**形态的方括号，避免误伤其它内容
+ * （如 Mermaid 合法的 `A[文本]` 节点语法在 flowchart 里是正常写法，故仅作用于 mindmap）。
+ */
+export function sanitizeMermaidSource(source: string): { source: string; fixed: number } {
+  const text = String(source ?? '')
+  if (!text.trim()) return { source: text, fixed: 0 }
+  // 仅对 mindmap 生效（flowchart 的 [] 是合法节点语法，不能动）
+  if (!/^\s*mindmap\b/i.test(text)) return { source: text, fixed: 0 }
+  let fixed = 0
+  const out = text.split('\n').map((line) => {
+    // 词性标记：形如 [n.] [v.] [adj.] [adv.] [prep.] [conj.] [pron.] [num.] [art.] [int.]
+    const next = line.replace(
+      /\[\s*((?:adj|adv|prep|conj|pron|num|art|int|vt|vi|v|n|a|ad)\.?)\s*\]/gi,
+      (_m, pos: string) => {
+        fixed += 1
+        return `【${pos}】`
+      },
+    )
+    return next
+  })
+  return { source: out.join('\n'), fixed }
+}
