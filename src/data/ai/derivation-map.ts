@@ -57,8 +57,10 @@ export function validateDerivationMapDraft(raw: unknown): DerivationMapDraft {
       const line = entry as { text?: unknown; meaningIndexes?: unknown } | null
       const lineText = nonEmpty(line?.text)
       if (!lineText) throw new AiRequestError('AI_FORMAT', `lines[${index}] 缺少 text`)
-      if (!Array.isArray(line?.meaningIndexes) || line.meaningIndexes.length === 0) {
-        throw new AiRequestError('AI_FORMAT', `lines[${index}] meaningIndexes 必须是非空数组`)
+      // 2026-12-06：允许空数组——本义模式/排除不常考时，某条 text 行可能确实不对应任何
+      // 已发送的 c（该 c 被过滤掉了）。原「必须非空」会把正常输出判成格式错误。
+      if (!Array.isArray(line?.meaningIndexes)) {
+        throw new AiRequestError('AI_FORMAT', `lines[${index}] meaningIndexes 必须是数组`)
       }
       const meaningIndexes = [...new Set(
         line.meaningIndexes.map((value) => {

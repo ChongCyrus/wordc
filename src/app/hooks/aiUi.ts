@@ -10,7 +10,9 @@ export const AI_ERROR_MESSAGES: Record<AiErrorCode, string> = {
   AI_AUTH: 'Key 无效或已过期：请检查 API Key 后重试。',
   AI_QUOTA: '账户余额不足：请充值后重试。',
   AI_RATE_LIMIT: '请求过于频繁：已自动退避重试，请稍后再试。',
-  AI_FORMAT: '模型输出格式异常：已自动重试，仍失败请换个模型或稍后重试。',
+  // 2026-12-06：原文案说「已自动重试」不准确——引申图/批量等路径的重试策略不同
+  // （批量生成有 repair 重试，引申图单次校验失败直接返回）。改为不承诺重试次数。
+  AI_FORMAT: '模型输出格式异常：可再点一次重试，或换个模型试试。',
   AI_TIMEOUT: '请求超时：请检查网络或稍后重试。',
   AI_NETWORK: '网络失败：请检查网络连接或本地代理是否在运行。',
   AI_BAD_RESPONSE: '服务返回异常：请稍后重试或检查 baseURL/模型配置。',

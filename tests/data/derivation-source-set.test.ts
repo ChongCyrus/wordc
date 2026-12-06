@@ -35,7 +35,7 @@ describe('buildDerivationMapUserPrompt：两套输入集合', () => {
     expect(p).toContain('安置')
     expect(p).toContain('分派')
     // 仍要保留含义集合用于映射
-    expect(p).toContain('meanings（全部中文含义 c')
+    expect(p).toContain('meanings（可用于映射的中文含义 c')
     expect(p).toContain('从 coreSenses 归纳生成元')
   })
 

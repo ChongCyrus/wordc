@@ -50,14 +50,23 @@ import type { DerivationMapContent } from './components/types'
 function derivationSourceSetOf(
   settings: Record<string, unknown> | null | undefined,
   coreSenses: Array<{ label: string; note?: string; origin?: string }> | null | undefined,
+  rareCoreSenseIndexes: readonly number[] | null | undefined = [],
 ): { sourceSet: 'meanings' | 'coreSenses'; coreSenses?: Array<{ index: number; label: string; gloss?: string }> } {
   const chosen = settings?.['derivation.sourceSet'] === 'coreSenses' ? 'coreSenses' : 'meanings'
   // 没有本义数据时自动回退含义集合，避免发出空输入
   if (chosen !== 'coreSenses' || !coreSenses?.length) return { sourceSet: 'meanings' }
+  // 2026-12-06：与含义集合保持同一语义——排除被标记为「不常考」的本义。
+  // 否则两套输入集合口径不一致，AI 容易把索引填错/填空导致格式校验失败。
+  const rare = new Set(rareCoreSenseIndexes ?? [])
+  const kept = coreSenses
+    .map((sense, i) => ({ sense, index: i + 1 }))
+    .filter((item) => !rare.has(item.index))
+  // 全被排除时回退：宁可不排除也不发空输入
+  const list = kept.length > 0 ? kept : coreSenses.map((sense, i) => ({ sense, index: i + 1 }))
   return {
     sourceSet: 'coreSenses',
-    coreSenses: coreSenses.map((sense, i) => ({
-      index: i + 1, // coreSenses 无 index 字段，按位置从 1 起
+    coreSenses: list.map(({ sense, index }) => ({
+      index,
       label: sense.label,
       ...(sense.note ? { gloss: sense.note } : {}),
     })),
@@ -1176,7 +1185,7 @@ export default function StudyPage() {
             {
               word: current.word.headword,
               meanings: sources,
-              ...derivationSourceSetOf(appSettings, batchCoreSenses),
+              ...derivationSourceSetOf(appSettings, batchCoreSenses, rareCoreSenseIndexes),
             },
             config,
           )
@@ -1913,7 +1922,7 @@ export default function StudyPage() {
                     {
                       word: session.word.headword,
                       meanings,
-                      ...derivationSourceSetOf(appSettings, study.coreSenses),
+                      ...derivationSourceSetOf(appSettings, study.coreSenses, rareCoreSenseIndexes),
                     },
                     config,
                   )
@@ -2162,7 +2171,7 @@ export default function StudyPage() {
                 const result = await generateDerivationMap(
                   {
                     word: session.word.headword,
-                    ...derivationSourceSetOf(appSettings, study.coreSenses),
+                    ...derivationSourceSetOf(appSettings, study.coreSenses, rareCoreSenseIndexes),
                     meanings: derivationMeaningsOf(
                       { meanings: session.word.meanings, rareMeaningIds },
                       { excludeRare: appSettings?.['derivation.excludeRareMeanings'] !== false },
