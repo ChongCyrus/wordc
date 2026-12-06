@@ -1667,7 +1667,18 @@ html.study-reduce-motion .study-page *::after {
 }
 .derivation-mermaid {
   width: 100%;
-  overflow-x: auto;
+  /*
+   * 2026-12-06：纵向高度随 Mermaid 图自适应，不再被裁。
+   * 原写法 `overflow-x: auto` 有两个副作用叠加：
+   *  ① flex 子项默认 flex-shrink:1 → 父容器高度有限时本容器被压缩；
+   *  ② 单轴 overflow 非 visible 时，另一轴 visible 会被计算成 auto（CSS 规范）
+   *     → 变成纵向滚动容器，图被截在一小块高度里。
+   * 现改为不收缩 + 不裁剪：图撑多高容器就多高，由父级（.generative-scroll /
+   * .derivation-panel，二者本身 overflow-y:auto）负责整体滚动。
+   * 横向不再需要滚动条：下方 svg 的 max-width:100% 会把超宽图等比缩小。
+   */
+  flex: 0 0 auto;
+  overflow: visible;
   /* 2026-12-05：引申图居中（原先 svg 默认靠左） */
   display: flex;
   justify-content: center;
