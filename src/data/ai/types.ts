@@ -102,9 +102,22 @@ export interface AiConfig {
    * 关闭后靠 prompt 约束 + 解析容错（stripCodeFence / JSON 修复重试）。
    */
   jsonMode?: boolean
+  /**
+   * 2026-12-08 用户需求：思考强度（DeepSeek thinking mode）。
+   * - 'off'：显式关闭思考（thinking:{type:'disabled'}）
+   * - 'low' | 'high' | 'max'：开启并指定 reasoning_effort
+   * - undefined：不传参数，由服务端默认（DeepSeek 当前默认开启且 effort=high）
+   *
+   * 注意：部分 provider/模型不支持该参数，此时应保持 undefined（不传）。
+   * 思考模式下 temperature 等采样参数不被支持，provider 会自动剥离。
+   */
+  thinking?: AiThinkingEffort
   /** 浏览器本地代理地址（transport=proxy 时使用；默认 http://127.0.0.1:8788） */
   proxyUrl?: string
 }
+
+/** 思考强度（对应 DeepSeek `reasoning_effort`；'off' 走 thinking.disabled） */
+export type AiThinkingEffort = 'off' | 'low' | 'high' | 'max'
 
 /** 一个生成目标（某词的某含义或整个词） */
 export interface GenerateTarget {

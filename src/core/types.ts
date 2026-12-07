@@ -495,6 +495,12 @@ export type SettingsMap = {
   /** OpenAI 兼容端点 baseURL；deepseek 默认 https://api.deepseek.com */
   'ai.baseUrl': string
   'ai.model': string
+  /**
+   * 2026-12-08 用户需求：AI 思考强度（DeepSeek thinking mode）。
+   * 'default' = 不传参数由服务端决定（当前默认开启、effort=high）；
+   * 'off' = 显式关闭思考；'low'|'high'|'max' = 指定强度。
+   */
+  'ai.thinking': 'default' | 'off' | 'low' | 'high' | 'max'
   /** ⚠️ 敏感：仅本机，不导出、不进日志/错误摘要（掩码显示） */
   'ai.apiKey': string
   /** Key 存储方式：persistent=存 IndexedDB（默认）；session=仅内存，刷新失效 */

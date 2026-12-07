@@ -104,6 +104,7 @@ export async function loadAiSettings(): Promise<AiSettingsState> {
     transport: pickEnum<AiTransport>(s['ai.transport'], ['auto', 'proxy', 'native'], 'auto'),
     batchSize: Math.floor(pickNumber(s['ai.batchSize'], 20, 1, 50)),
     maxCostPerRun: pickNumber(s['ai.maxCostPerRun'], 3, 0, 1000),
+    ...(resolveThinking(s['ai.thinking']) ? { thinking: resolveThinking(s['ai.thinking']) } : {}),
     temperature: 0.3,
     timeoutMs: 60_000,
     proxyUrl: AI_PROXY_DEFAULT_URL,
@@ -167,6 +168,8 @@ export async function saveAiSettings(patch: SaveAiSettingsOptions): Promise<AiSe
     if (cfg.batchSize != null) next['ai.batchSize'] = cfg.batchSize
     if (cfg.maxCostPerRun != null) next['ai.maxCostPerRun'] = cfg.maxCostPerRun
     if (cfg.jsonMode != null) next['ai.jsonMode'] = cfg.jsonMode
+    // 2026-12-08：思考强度持久化（undefined 表示不改动）
+    if (cfg.thinking != null) next['ai.thinking'] = cfg.thinking
     if (cfg.apiKey != null) {
       if (keyStorage === 'session') {
         setSessionApiKey(cfg.apiKey)
@@ -194,4 +197,12 @@ export async function clearAiApiKey(): Promise<void> {
   } catch {
     // ignore
   }
+}
+
+/**
+ * 2026-12-08：设置值 → AiConfig.thinking。
+ * 'default' 返回 undefined（不传参数，由服务端默认；DeepSeek 当前默认开启且 effort=high）。
+ */
+function resolveThinking(value: unknown): 'off' | 'low' | 'high' | 'max' | undefined {
+  return value === 'off' || value === 'low' || value === 'high' || value === 'max' ? value : undefined
 }

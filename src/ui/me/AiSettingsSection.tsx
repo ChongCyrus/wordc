@@ -27,6 +27,8 @@ export interface AiSettingsFormValue {
   pregenBudget: number
   /** 兼容模式：false 时不发 response_format（部分免费模型不支持） */
   jsonMode: boolean
+  /** 2026-12-08：思考强度（default=由服务端决定，DeepSeek 当前默认开启 effort=high） */
+  thinking?: 'default' | 'off' | 'low' | 'high' | 'max'
 }
 
 export interface AiSettingsFormProps {
@@ -131,6 +133,28 @@ export function AiSettingsForm({
             onChange={(event) => onChange({ model: event.target.value })}
             disabled={saving}
           />
+        </label>
+
+        <label className="mm-row">
+          <span className="mm-row-main">
+            <span className="mm-row-title">思考强度</span>
+            <span className="mm-row-sub">
+              默认=由服务端决定（DeepSeek 当前默认开启、强度 high）；关闭更快更省但判断类任务更容易漏
+            </span>
+          </span>
+          <select
+            className="mm-input"
+            aria-label="AI 思考强度"
+            value={value.thinking ?? 'default'}
+            onChange={(event) => onChange({ thinking: event.target.value as AiSettingsFormValue['thinking'] })}
+            disabled={saving}
+          >
+            <option value="default">默认（不传参数）</option>
+            <option value="high">high（开启，较强）</option>
+            <option value="max">max（开启，最强）</option>
+            <option value="low">low（开启，较弱）</option>
+            <option value="off">off（关闭思考）</option>
+          </select>
         </label>
 
         <label className="mm-row">
@@ -279,6 +303,7 @@ function toFormValue(state: AiSettingsState): AiSettingsFormValue {
     maxCostPerRun: config.maxCostPerRun,
     pregenBudget: state.pregenBudget,
     jsonMode: (config as { jsonMode?: boolean }).jsonMode ?? true,
+    thinking: (config as { thinking?: AiSettingsFormValue['thinking'] }).thinking ?? 'default',
   }
 }
 

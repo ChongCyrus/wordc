@@ -119,6 +119,9 @@ export const SETTINGS_DEFAULTS: AppSettings = {
   'ai.provider': 'deepseek',
   'ai.baseUrl': 'https://api.deepseek.com',
   'ai.model': 'deepseek-chat',
+  // 2026-12-08：思考强度。默认 'high'——显式开启思考，不依赖服务端默认值漂移；
+  // 标记不常考/引申图归纳这类判断任务明显受益。可在设置里改为 default/low/max/off。
+  'ai.thinking': 'high',
   // ⚠️ 敏感：仅本机；导出/迁移包过滤，不进日志
   'ai.apiKey': '',
   'ai.keyStorage': 'persistent',
@@ -250,6 +253,7 @@ const RULES: Record<SettingKey, Rule> = {
     pattern: /^https?:\/\/\S+$/i,
   },
   'ai.model': { kind: 'string', maxLength: 200 },
+  'ai.thinking': { kind: 'enum', values: ['default', 'off', 'low', 'high', 'max'] },
   // 敏感项：允许空串（清空 Key）
   'ai.apiKey': { kind: 'string', maxLength: 2048, allowEmpty: true },
   'ai.keyStorage': { kind: 'enum', values: ['persistent', 'session'] },

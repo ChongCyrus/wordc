@@ -145,11 +145,31 @@ export function createLlmProvider(opts: CreateLlmProviderOptions = {}): LlmProvi
         (opts.preferTransport === 'proxy'
           ? createAiHttpClient({ ...cfg, transport: 'proxy' }, { fetchImpl: opts.fetchImpl })
           : createAiHttpClient(cfg, { fetchImpl: opts.fetchImpl }))
+      /*
+       * 2026-12-08 用户需求：思考强度（DeepSeek thinking mode）。
+       * 事实依据（api-docs.deepseek.com）：
+       *  - `thinking:{type:'enabled'|'disabled'}` 显式开关
+       *  - `reasoning_effort:'none'|'low'|'high'|'max'` 控制强度（none=关）
+       *  - 思考模式默认开启、effort 默认 high（不传即由服务端决定）
+       *  - 思考模式下 temperature/top_p 等采样参数不被支持，传了可能 400，故剥离
+       */
+      const effort = cfg.thinking
+      const thinkingOn = effort !== undefined && effort !== 'off'
       const payload: Record<string, unknown> = {
         model: cfg.model,
         messages: body.messages,
-        temperature: body.temperature ?? cfg.temperature ?? 0.3,
         stream: false,
+      }
+      // 仅在明确指定时发送采样参数；思考开启时服务端固定采样，传了也不生效且可能报错
+      if (!thinkingOn) {
+        payload.temperature = body.temperature ?? cfg.temperature ?? 0.3
+      }
+      if (effort === 'off') {
+        payload.thinking = { type: 'disabled' }
+        payload.reasoning_effort = 'none'
+      } else if (effort !== undefined) {
+        payload.thinking = { type: 'enabled' }
+        payload.reasoning_effort = effort
       }
       // jsonMode 优先级：显式 body 参数 > cfg.jsonMode > 默认 true（部分免费模型不支持时关掉）
       const useJsonMode = body.jsonMode ?? cfg.jsonMode ?? true
