@@ -57,6 +57,12 @@ export interface AnnotationStageProps {
   /** 0.3.73：本义串联记忆（注释面顶部展示） */
   coreSenseOverview?: string | null
   onEditCoreSenseOverview?: () => void
+  /**
+   * 2026-12-07 用户需求：灰色标题行可折叠。
+   * collapsed 为已折叠的 section key 集合；onToggle 切换并持久化（跨单词保持）。
+   */
+  collapsedSections?: readonly string[]
+  onToggleSection?: (key: string, nextCollapsed: boolean) => void
   /** 0.3.70：本义级不熟悉度（独立于 c） */
   coreSenseStatsByIndex?: Record<number, { clicks: number; encounters: number }>
   coreSenseFamiliarityByIndex?: Record<number, number | null>
@@ -104,6 +110,39 @@ export function isLegacySenseLabel(label: string): boolean {
   return /是否|看|检查|源自|英语|希腊|拉丁|词源|→/.test(text)
 }
 
+/**
+ * 可折叠的灰色标题行（2026-12-07 用户需求）
+ * 未传 onToggle 时退化为原来的静态 section-band，保持既有行为。
+ */
+function CollapsibleSectionBand({
+  title,
+  sectionKey,
+  collapsed,
+  onToggle,
+}: {
+  title: string
+  sectionKey: string
+  collapsed: boolean
+  onToggle?: ((key: string, nextCollapsed: boolean) => void) | undefined
+}) {
+  if (!onToggle) return <div className="section-band">{title}</div>
+  return (
+    <button
+      type="button"
+      className={`section-band section-band--toggle${collapsed ? ' is-collapsed' : ''}`}
+      aria-expanded={!collapsed}
+      aria-label={`${collapsed ? '展开' : '折叠'}${title}`}
+      data-testid={`section-band-${sectionKey}`}
+      onClick={() => onToggle(sectionKey, !collapsed)}
+    >
+      <span className="section-band__title">{title}</span>
+      <span className="section-band__chevron" aria-hidden="true">
+        {collapsed ? '▸' : '▾'}
+      </span>
+    </button>
+  )
+}
+
 export function AnnotationStage({
   headword,
   phonetic,
@@ -134,6 +173,8 @@ export function AnnotationStage({
   onToggleRareCoreSense,
   coreSenseOverview,
   onEditCoreSenseOverview,
+  collapsedSections = [],
+  onToggleSection,
   coreSenseStatsByIndex,
   coreSenseFamiliarityByIndex,
   onCoreSenseClick,
@@ -336,8 +377,13 @@ export function AnnotationStage({
       ) : null}
       {visibleCoreSenses.length > 0 ? (
         <>
-          <div className="section-band">本义</div>
-          <div className="core-senses">
+          <CollapsibleSectionBand
+            title="本义"
+            sectionKey="coreSenses"
+            collapsed={collapsedSections.includes('coreSenses')}
+            onToggle={onToggleSection}
+          />
+          <div className="core-senses" hidden={collapsedSections.includes('coreSenses')}>
           {coreSenseOverview?.trim() ? (
             <div
               className={`core-sense-overview${onEditCoreSenseOverview ? ' is-editable' : ''}`}
@@ -491,8 +537,15 @@ export function AnnotationStage({
         </>
       ) : null}
 
-      {visibleMeanings.length > 0 ? <div className="section-band">含义</div> : null}
-      <div className="meanings">
+      {visibleMeanings.length > 0 ? (
+        <CollapsibleSectionBand
+          title="含义"
+          sectionKey="meanings"
+          collapsed={collapsedSections.includes('meanings')}
+          onToggle={onToggleSection}
+        />
+      ) : null}
+      <div className="meanings" hidden={collapsedSections.includes('meanings')}>
         {visibleMeanings.length > 0 ? (
           visibleMeanings.map((meaning) => (
             <div key={meaning.meaningId}>

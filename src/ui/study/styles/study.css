@@ -620,7 +620,11 @@
   gap: 10px;
   width: 100%;
   max-width: min(92vw, calc(420px * var(--wc-card-size)));
-  padding: calc(24px * var(--wc-card-size));
+  /*
+   * 2026-12-07 用户需求：卡片上下空白收小（原先上下各 24px，观感冗余）。
+   * 上下收到 14px；左右保持 24px 让长文本有呼吸空间。
+   */
+  padding: calc(14px * var(--wc-card-size)) calc(24px * var(--wc-card-size));
   border: 1px solid var(--mm-border);
   border-radius: var(--mm-radius-lg, 14px);
   background-color: var(--mm-surface);
@@ -3002,4 +3006,44 @@ pre.derivation-map-text .derivation-md-nc {
  */
 .board-stage > .board-main {
   padding-top: 40px;
+}
+
+/* ============================================================
+   可折叠灰色标题行（2026-12-07 用户需求）
+   「本义」/「含义」标题可点击折叠其下内容；状态持久化，跨单词保持。
+   未传 onToggle 时退化为原静态 section-band。
+   ============================================================ */
+.section-band--toggle {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  justify-content: space-between;
+  gap: 8px;
+}
+.section-band--toggle:active {
+  opacity: 0.72;
+}
+/* 键盘可达性：聚焦时给出可见反馈 */
+.section-band--toggle:focus-visible {
+  outline: 2px solid var(--mm-accent, #35d6a4);
+  outline-offset: -2px;
+}
+.section-band__title {
+  flex: 1 1 auto;
+  text-align: left;
+}
+.section-band__chevron {
+  flex: 0 0 auto;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--mm-text-3);
+  transition: transform 120ms var(--mm-ease-out);
+}
+.section-band--toggle.is-collapsed .section-band__chevron {
+  color: var(--mm-text-2);
+}
+/* 折叠后内容区隐藏（用 hidden 属性，语义正确且可被无障碍识别） */
+.core-senses[hidden],
+.meanings[hidden] {
+  display: none;
 }

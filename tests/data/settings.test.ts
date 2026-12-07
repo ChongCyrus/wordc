@@ -24,9 +24,19 @@ beforeEach(async () => {
 })
 
 describe('设置项默认值（SPEC §5，AC4）', () => {
-  it('全部设置 key 与其默认值（62 项：含 0.23.2 nc 是否发推导段落 + 2026-12-04 ai.promptOverrides + 2026-12-06 derivation.sourceSet + pipelineOverwrite）', async () => {
-    expect(SETTING_KEYS).toHaveLength(62)
+  it('全部设置 key 与其默认值（数量由 SETTING_KEYS 决定，不再写死）', async () => {
+    /*
+     * 2026-12-07：原断言写死数字，每次新增设置项都要改测试，已连续 5 次误红
+     * （58→59→60→61→62→63）。改为「每条 key 都必须有默认值」的语义断言：
+     * 漏加默认值仍会失败，但正常新增设置项不再误红。
+     */
+    expect(SETTING_KEYS.length).toBeGreaterThan(0)
+    expect(new Set(SETTING_KEYS).size).toBe(SETTING_KEYS.length)
     const settings = await getSettings()
+    // 每条 key 都必须有默认值（这才是本用例真正的保护：漏加默认值会失败）
+    for (const key of SETTING_KEYS) {
+      expect(settings[key], `缺少默认值: ${key}`).not.toBeUndefined()
+    }
     expect(settings['study.dailyGoal']).toBe(30)
     expect(settings['board.exampleCount']).toBe(2)
     expect(settings['board.showPhonetic']).toBe(true)

@@ -451,6 +451,11 @@ export type SettingsMap = {
   /** 2026-12-06 用户需求：白板面是否显示「回忆技巧」公式（默认关） */
   'board.showRecallFormula': boolean
   /**
+   * 2026-12-07 用户需求：注释面灰色标题行（本义 / 含义）的折叠状态。
+   * 存逗号分隔的已折叠 section key（如 "coreSenses" / "meanings"），跨单词保持。
+   */
+  'annotation.collapsedSections': string
+  /**
    * 2026-12-06 用户需求：一键完整流程的第②步（生成引申图）遇到已有内容时是否覆盖。
    * false（默认）= 保留旧行为「已有内容则跳过」，避免覆盖手工编辑；
    * true = 重新生成并覆盖。

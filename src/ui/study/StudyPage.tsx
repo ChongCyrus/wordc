@@ -191,6 +191,11 @@ export default function StudyPage() {
     tempAutoRequeue,
   })
   const { settings: appSettings, update: updateAppSettings } = useSettings()
+  // 2026-12-07：注释面灰色标题行的折叠状态（从设置读取，跨单词/重启保持）
+  const collapsedSections = (() => {
+    const raw = appSettings?.['annotation.collapsedSections']
+    return typeof raw === 'string' && raw.trim() ? raw.split(',').map((x) => x.trim()).filter(Boolean) : []
+  })()
   const markRareCoreSenses = appSettings?.['study.markRareCoreSenses'] !== false
   const hideRareBlocks = appSettings?.['study.hideRareBlocks'] !== false
   const { session, settings, stage, actions } = study
@@ -1344,6 +1349,14 @@ export default function StudyPage() {
             coreSenses={study.coreSenses}
             coreSenseOverview={coreSenseOverview}
             onEditCoreSenseOverview={() => setOverviewEditOpen(true)}
+            // 2026-12-07：注释面折叠状态（持久化，跨单词保持）
+            collapsedSections={collapsedSections}
+            onToggleSection={(key, nextCollapsed) => {
+              const set = new Set(collapsedSections)
+              if (nextCollapsed) set.add(key)
+              else set.delete(key)
+              void updateAppSettings({ 'annotation.collapsedSections': [...set].join(',') })
+            }}
             coreSenseStatsByIndex={Object.fromEntries(
               study.coreSenses.map((sense, index) => {
                 const statKey = resolveCoreSenseStatKey(study.coreSenseStats, {
