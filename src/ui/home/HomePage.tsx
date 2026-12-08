@@ -58,12 +58,16 @@ export default function HomePage() {
   const toast = useToast()
   const [addWordsOpen, setAddWordsOpen] = useState(false)
   const { settings, loading: settingsLoading } = useSettings()
-  const { data: homeData, homeState: realHomeState } = useHomeStudy()
+  const { data: homeData, homeState: realHomeState, loading: homeDataLoading } = useHomeStudy()
   const study = useStudyProgress()
   const { overview } = useStatsOverview()
   const { points } = useDailyStats(7)
 
-  const loading = settingsLoading || study.loading
+  /*
+   * 2026-12-09：把首页 plan 数据的新鲜度也算进 loading，
+   * 避免首帧闪出上一次的旧数字（用户报障「先显示 49 0 再刷新为 0 239」）。
+   */
+  const loading = settingsLoading || study.loading || homeDataLoading
   const todayReviewed = overview?.todayReviewed ?? 0
   const dailyGoal = study.dailyGoal
   const week = buildWeek(points)
@@ -228,9 +232,17 @@ export default function HomePage() {
             </div>
             <div className="mm-caption">
               {(() => {
-                // 2026-12-08：展示「今日仍待复习」（已排除今天复习过的），与首页今日任务口径一致。
-                // 原用 dueCount（物理到期数）会在复习完后仍显示几十个，误导用户。
-                const left = study.progress?.dueTodayCount ?? 0
+                /*
+                 * 2026-12-09 修复口径不一（用户报障：顶部「0 待复习」但这里显示「还能复习 4 个」）：
+                 *  - 顶部待复习 = 今日 plan 剩余（plan-aware）
+                 *  - 这里原来用 dueTodayCount（物理到期 − 今日已复习）
+                 * 两者语义不同：到期但不在今日计划内的词会让这里多出几个。
+                 * 现在**有 plan 时优先用 plan 剩余**，与顶部一致；
+                 * 无 plan 时才回退到 dueTodayCount。
+                 */
+                const left = homeHasPlan
+                  ? homePendingReview
+                  : (study.progress?.dueTodayCount ?? 0)
                 return left > 0 ? `今日还能复习 ${left} 个 · 点此查看词库详情` : '今日复习已完成 · 点此查看词库详情'
               })()}
             </div>

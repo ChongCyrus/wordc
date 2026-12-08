@@ -16,7 +16,9 @@ describe('task-326 momo:plan-updated 重拉首页/计划/统计', () => {
     expect(hook).toContain("window.addEventListener('momo:plan-updated'")
     expect(hook).toContain('visibilitychange')
     expect(home).toContain('usePlanUpdatedRevision')
-    expect(home).toContain('[planRevision]')
+    // 2026-12-09：为修「首页首帧闪旧数字」，依赖数组加了 mountTick；
+    // 本条关心的仍是「planRevision 必须是依赖」，不锁死完整数组写法。
+    expect(home).toMatch(/\[planRevision[,)]/)
     expect(study).toContain('usePlanUpdatedRevision')
     expect(study).toContain('planRevision],')
     expect(stats).toContain('usePlanUpdatedRevision')

@@ -8,6 +8,7 @@
 import { useEffect, useState } from 'react'
 import { computeLearningEfficiency } from '../../core'
 import { getDb } from '../../data'
+import { startOfLocalDay } from '../../core'
 
 const MAX_GAP_MS = 5 * 60 * 1000
 
@@ -33,8 +34,14 @@ export function useLearningEfficiency(input: { learnedWords: number; remainingWo
     let cancelled = false
     void (async () => {
       try {
-        const now = new Date()
-        const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+        /*
+         * 2026-12-09 修复：这里原来用**自然日 0 点**（new Date(y,m,d)），
+         * 而全项目的「学习日」是 04:00 日切（core/time.ts DAY_START_HOUR=4）。
+         * 结果：凌晨 0–4 点打开首页时，只统计了最近几十分钟的日志，
+         * 算出「平均记住一个单词 1 秒 · 还需 1 分钟」这类荒谬值。
+         * 现改用 startOfLocalDay（学习日 4 点边界），与其它统计口径一致。
+         */
+        const startOfDay = startOfLocalDay(Date.now())
         const rows = await getDb()
           .reviewLogs.where('reviewedAt')
           .between(startOfDay, Date.now(), true, true)
