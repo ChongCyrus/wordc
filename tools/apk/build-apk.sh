@@ -169,7 +169,7 @@ java -cp "$R8_JAR" com.android.tools.r8.D8 \
   $(find "$BUILD/classes" -name '*.class')
 [ -f "$BUILD/dex/classes.dex" ] || die "d8 未生成 classes.dex"
 echo "[OK] classes.dex：$(du -h "$BUILD/dex/classes.dex" | cut -f1)"
-# 桥接自检：MomoApi（MaiMemo导入）与 AiApi（AI 生成）都必须在 dex 中
+# 桥接自检：MomoApi（墨墨导入）与 AiApi（AI 生成）都必须在 dex 中
 grep -aq 'MomoApi' "$BUILD/dex/classes.dex" || die "dex 缺少 MomoApi 桥"
 grep -aq 'AiApi' "$BUILD/dex/classes.dex" || die "dex 缺少 AiApi 桥"
 grep -aq '__aiApiHostResult' "$BUILD/dex/classes.dex" || die "dex 缺少 AI host 确认回调"

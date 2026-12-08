@@ -196,7 +196,7 @@ USER_PROMPT_TEXT
 ## 7. 自检清单（模型返回前 / 校验器实现对照）
 
 1. 只输出了 JSON，没有 Markdown 代码块或解释文字；
-2. `items[].headword` 与输入一致（原拼写）；
+2. `items[].headword` 与输入完全一致（原拼写）；
 3. 每个词 `coreSenses` 1–4 项、index 1..N 连续；
 4. 每个 label 2–6 个**汉字**，不是句子、不是检查步骤、不是词源、不是语言名；
 5. 同一 label 在本词内只出现一次；近义 label 已合并；

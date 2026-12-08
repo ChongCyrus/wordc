@@ -55,7 +55,7 @@ try {
 
   // task-198：完整备份超限立即取消并提示，不生成文件、不崩溃
   await page.evaluate(async () => {
-    const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+    const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
     const words = await new Promise((res) => { const r = db.transaction('words', 'readonly').objectStore('words').getAll(); r.onsuccess = () => res(r.result) })
     const w = words.find((x) => String(x.headword).toLowerCase() === 'denounce') ?? words[0]
     if (!w) throw new Error('no word')
@@ -95,7 +95,7 @@ try {
   // 注释面 AI 本义助记：入口/空态/保存（不调 AI）
   const rootBtn = page.getByRole('button', { name: 'AI助记·生成元映射' }).first()
   await page.evaluate(async () => {
-    const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+    const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
     await new Promise((res, rej) => { const tx = db.transaction('settings', 'readwrite'); for (const [key, value] of Object.entries({ 'ai.baseUrl': 'https://api.deepseek.com', 'ai.apiKey': 'sk-TEST', 'ai.model': 'deepseek-chat' })) tx.objectStore('settings').put({ key, value, updatedAt: Date.now() }); tx.oncomplete = res; tx.onerror = () => rej(tx.error) })
   })
   await rootBtn.waitFor({ state: 'visible', timeout: 10_000 })

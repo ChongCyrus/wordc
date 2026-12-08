@@ -20,7 +20,7 @@ import type {
 import type { DailyPlan } from './plan.types'
 import type { ContentRejectRecord, PackItemRecord, PackRecord } from './packs/schema'
 
-export const DB_NAME = 'wordc'
+export const DB_NAME = 'momo-reword'
 
 /** 结构版本；meta.schemaVersion 里记录一份，便于以后迁移判断 */
 export const SCHEMA_VERSION = 3

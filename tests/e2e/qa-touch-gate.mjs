@@ -147,10 +147,10 @@ function approx(actual, expected, tol = 3) { return Math.abs(actual - expected) 
 try {
   await page.goto(BASE, { waitUntil: 'domcontentloaded', timeout: 90_000 })
   if (FIXTURE) { record('fixture', await maybeLoadFixture(page)); await page.goto(BASE, { waitUntil: 'domcontentloaded' }) }
-  await page.evaluate(async () => { const db = await new Promise((resolve, reject) => { const r = indexedDB.open('wordc'); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error) }); await new Promise((resolve, reject) => { const tx = db.transaction('settings', 'readwrite'); tx.objectStore('settings').put({ key: 'study.newWordSource', value: 'auto', updatedAt: Date.now() }); tx.oncomplete = resolve; tx.onerror = () => reject(tx.error) }).catch(() => {}) })
+  await page.evaluate(async () => { const db = await new Promise((resolve, reject) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error) }); await new Promise((resolve, reject) => { const tx = db.transaction('settings', 'readwrite'); tx.objectStore('settings').put({ key: 'study.newWordSource', value: 'auto', updatedAt: Date.now() }); tx.oncomplete = resolve; tx.onerror = () => reject(tx.error) }).catch(() => {}) })
   // task-188：让 current 处于第2词（canGoBack=true），才能验证右滑不误触发回退
   await page.evaluate(async () => {
-    const db = await new Promise((resolve, reject) => { const r = indexedDB.open('wordc'); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error) })
+    const db = await new Promise((resolve, reject) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error) })
     const activeId = await new Promise((resolve) => { const r = db.transaction('meta', 'readonly').objectStore('meta').get('plan.activeId'); r.onsuccess = () => resolve(r.result?.value ?? null) })
     if (!activeId) return
     await new Promise((resolve, reject) => {
@@ -291,7 +291,7 @@ try {
   // 1b) task-187 灵敏度：settings derivation.swipeSensitivity=2，dx=-40 期望 20.5%
   async function setSensitivity(value) {
     await page.evaluate(async (v) => {
-      const db = await new Promise((resolve, reject) => { const r = indexedDB.open('wordc'); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error) })
+      const db = await new Promise((resolve, reject) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error) })
       await new Promise((resolve, reject) => {
         const tx = db.transaction('settings', 'readwrite')
         tx.objectStore('settings').put({ key: 'derivation.swipeSensitivity', value: v, updatedAt: Date.now() })

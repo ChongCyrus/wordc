@@ -4,7 +4,7 @@ await installMock(page, makeMockState())
 await page.goto(BASE,{waitUntil:'domcontentloaded',timeout:60000}); console.log('goto')
 await waitSeededHome(page); console.log('home')
 console.log('prepare', await page.evaluate(async()=>{
-  const db=await new Promise((res,rej)=>{const q=indexedDB.open('wordc');q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)})
+  const db=await new Promise((res,rej)=>{const q=indexedDB.open('momo-reword');q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)})
   await new Promise((res,rej)=>{const tx=db.transaction(['meta','packs','packItems','contentRejects'],'readwrite');tx.objectStore('meta').put({key:'packs.defaultSeeded',value:{version:6},updatedAt:Date.now()});tx.objectStore('packs').clear();tx.objectStore('packItems').clear();tx.objectStore('contentRejects').clear();tx.oncomplete=()=>res();tx.onerror=()=>rej(tx.error)})
   return true
 }))

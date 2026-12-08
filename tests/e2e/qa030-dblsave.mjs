@@ -21,7 +21,7 @@ await page.route('**/v1/chat/completions', async (route) => {
 await page.goto('http://127.0.0.1:4173/', { waitUntil: 'domcontentloaded' })
 await waitSeededHome(page)
 await page.evaluate(async () => {
-  const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+  const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
   const packs = await new Promise((res) => { const r = db.transaction('packs', 'readonly').objectStore('packs').getAll(); r.onsuccess = () => res(r.result) })
   const ids = packs.filter((p) => p.draft).map((p) => p.id)
   if (!ids.length) return
@@ -47,7 +47,7 @@ const closed = await page.waitForFunction(() => !document.querySelector('.mm-dia
 await sleep(1500)
 const after = await listPacks(page)
 const totals = await page.evaluate(async () => {
-  const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+  const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
   const all = await new Promise((res) => { const r = db.transaction('packItems', 'readonly').objectStore('packItems').getAll(); r.onsuccess = () => res(r.result) })
   return { total: all.length, qa7: all.filter((i) => /QA7/.test(JSON.stringify(i.payload ?? {}))).map((i) => ({ status: i.status, packId: i.packId })) }
 })

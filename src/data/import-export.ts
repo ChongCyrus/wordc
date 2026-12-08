@@ -410,7 +410,7 @@ export async function buildMigrationFile(opts: ExportOptions = {}): Promise<Migr
       reviewLogs = tail.sort((a, b) => a.reviewedAt - b.reviewedAt)
     }
   }
-  // 隐私（D23/task-70）：MaiMemo token 与 AI Key 永不进迁移包
+  // 隐私（D23/task-70）：墨墨 token 与 AI Key 永不进迁移包
   const settings: SettingRecord[] = settingRows.filter(
     (record) => record.key !== 'data.maimemoToken' && record.key !== 'ai.apiKey',
   )

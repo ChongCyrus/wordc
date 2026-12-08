@@ -154,22 +154,36 @@ export function createLlmProvider(opts: CreateLlmProviderOptions = {}): LlmProvi
        *  - 思考模式下 temperature/top_p 等采样参数不被支持，传了可能 400，故剥离
        */
       const effort = cfg.thinking
-      const thinkingOn = effort !== undefined && effort !== 'off'
+      /*
+       * 2026-12-08 P0 修复：先判断模型是否支持思考，再决定「思考是否真的开启」。
+       * 原实现 thinkingOn 只看 effort，导致 deepseek-chat 也被当成思考模式
+       * → 既不发 thinking 参数、又把 temperature 剥掉，行为与旧版不一致。
+       */
+      const supportsThinking = modelSupportsThinking(cfg.model)
+      const thinkingOn = supportsThinking && effort !== undefined && effort !== 'off'
       const payload: Record<string, unknown> = {
         model: cfg.model,
         messages: body.messages,
         stream: false,
       }
-      // 仅在明确指定时发送采样参数；思考开启时服务端固定采样，传了也不生效且可能报错
+      // 仅在思考真正开启时才剥离采样参数；否则保持旧行为
       if (!thinkingOn) {
         payload.temperature = body.temperature ?? cfg.temperature ?? 0.3
       }
-      if (effort === 'off') {
-        payload.thinking = { type: 'disabled' }
-        payload.reasoning_effort = 'none'
-      } else if (effort !== undefined) {
-        payload.thinking = { type: 'enabled' }
-        payload.reasoning_effort = effort
+      /*
+       * 2026-12-08 P0 修复：thinking 参数只对支持的模型发送。
+       * 事故：上一版把 ai.thinking 默认设为 'high' 并**无条件**发送，
+       * 而默认模型是 deepseek-chat（不支持 thinking）→ 接口直接报错（AI_UNKNOWN）。
+       * 现在按模型能力白名单决定是否发送；不支持则完全不传（回退旧行为）。
+       */
+      if (supportsThinking) {
+        if (effort === 'off') {
+          payload.thinking = { type: 'disabled' }
+          payload.reasoning_effort = 'none'
+        } else if (effort !== undefined) {
+          payload.thinking = { type: 'enabled' }
+          payload.reasoning_effort = effort
+        }
       }
       // jsonMode 优先级：显式 body 参数 > cfg.jsonMode > 默认 true（部分免费模型不支持时关掉）
       const useJsonMode = body.jsonMode ?? cfg.jsonMode ?? true
@@ -234,4 +248,20 @@ export function createLlmProvider(opts: CreateLlmProviderOptions = {}): LlmProvi
       }
     },
   }
+}
+
+/**
+ * 2026-12-08：模型是否支持 thinking / reasoning_effort 参数。
+ *
+ * 依据：DeepSeek 新版模型（v4 系列）支持思考；旧别名 deepseek-chat /
+ * deepseek-reasoner 对参数的支持随服务端版本变化，稳妥起见**不对它们发送**，
+ * 避免再出现「传了不支持参数 → 请求整体失败」的 P0。
+ *
+ * 白名单策略：只有明确支持思考的模型名才发；其余一律不传（等同旧行为）。
+ */
+export function modelSupportsThinking(model: string): boolean {
+  const m = (model ?? '').trim().toLowerCase()
+  if (!m) return false
+  // 明确支持 thinking 的模型族
+  return m.includes('deepseek-v4') || m.includes('deepseek-flash') || m.includes('reasoner')
 }

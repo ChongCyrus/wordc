@@ -191,7 +191,7 @@ describe('撤销 / 改判（SPEC-v2 §7 / task-29）', () => {
     await rateInPlan({ wordId, rating: 'familiar', now: NOW + 1000 })
     const firstState = (await db.states.get(wordId))!
     await undoLastRating({ wordId, now: NOW + 2000 })
-    // AC5：同一 now 下改判结果 == 直接按新评分评一次（时间字段因此一致）
+    // AC5：同一 now 下改判结果 == 直接按新评分评一次（时间字段因此完全一致）
     const again = await submitRating(wordId, 'familiar', NOW + 1000, { planId: plan.id })
     expect(stableStringify(withoutTimeFields(again.state as unknown as Record<string, unknown>))).toBe(
       stableStringify(withoutTimeFields(firstState as unknown as Record<string, unknown>)),
@@ -359,7 +359,7 @@ describe('迁移包 v2（含今日 plan）', () => {
 describe('v1 → 当前版本（v3）迁移（fake-indexeddb fixture）', () => {
   it('旧 v1 库打开后数据不丢、plans/内容包表存在且为空、meta.schemaVersion=3', async () => {
     await resetDatabase()
-    const DB_NAME = 'wordc'
+    const DB_NAME = 'momo-reword'
     const legacy = new Dexie(DB_NAME)
     legacy.version(1).stores({
       decks: 'id, name, source, builtinKey, updatedAt',

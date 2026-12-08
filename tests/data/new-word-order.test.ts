@@ -89,7 +89,7 @@ describe('task-47：新词顺序设置 study.newWordOrder', () => {
     expect(plan.wordIds).toEqual(words.map((word) => word.id))
   }, 60_000)
 
-  it('random 模式（默认）：同一 plan 退出重进/强制重建顺序一致，且与词库顺序不同', async () => {
+  it('random 模式（默认）：同一 plan 退出重进/强制重建顺序完全一致，且与词库顺序不同', async () => {
     const deck = await setupDeck(80)
     await updateSettings({ 'study.dailyGoal': 20 })
     const plan = await getTodayPlan({ now: NOW })
@@ -127,7 +127,7 @@ describe('task-47：新词顺序设置 study.newWordOrder', () => {
     expect(extended.wordIds.slice(0, 30)).toEqual(firstThirty) // 前缀不变
     expect(extended.wordIds.slice(30).every((id) => !firstThirty.includes(id))).toBe(true)
 
-    // 与「直接按 50 建队」一致（同一 shuffle 序列的前 50）
+    // 与「直接按 50 建队」完全一致（同一 shuffle 序列的前 50）
     const rebuilt = await getTodayPlan({ now: NOW + 2000, forceRebuild: true, dailyGoal: 50 })
     expect(rebuilt.wordIds).toEqual(extended.wordIds)
   }, 60_000)

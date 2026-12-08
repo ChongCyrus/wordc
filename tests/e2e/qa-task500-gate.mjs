@@ -10,7 +10,7 @@ const { page, close } = await launch(); const errors = watchErrors(page)
 if (FIXTURE) await page.route('**/packs/**', (r) => r.abort())
 const ids = Array.from({ length: 5 }, (_, i) => (i === 0 ? 'embrace' : i === 1 ? 'embed' : i === 2 ? 'embody' : i === 3 ? 'embryo' : 'elicit')).map((w) => `kaoyan-2027-dagang:${w}`)
 const seedJob = () => page.evaluate(async (wordIds) => {
-  const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+  const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
   const now = Date.now()
   const job = { id: 'qa_job_resume', name: 'QA续跑任务', kind: 'examples', source: 'custom', targets: wordIds.map((wordId) => ({ wordId })), cursor: 2, results: wordIds.slice(0, 2).map((wordId) => ({ wordId, at: now })), failed: [], status: 'paused', filter: { deckId: 'kaoyan-2027-dagang' }, createdAt: now, updatedAt: now }
   const old = { id: 'qa_job_old', name: 'QA旧任务', kind: 'examples', source: 'custom', cursor: 0, results: [], failed: [], status: 'paused', createdAt: now - 1000, updatedAt: now - 1000 }

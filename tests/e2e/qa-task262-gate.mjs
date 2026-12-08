@@ -9,7 +9,7 @@ await mkdir(OUT, { recursive: true })
 const { page, close } = await launch(); const errors = watchErrors(page)
 if (FIXTURE) await page.route('**/packs/**', (r) => r.abort())
 const db = async () => page.evaluate(async () => {
-  const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+  const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
   const id = await new Promise((res) => { const r = db.transaction('meta', 'readonly').objectStore('meta').get('plan.activeId'); r.onsuccess = () => res(r.result?.value) })
   const plan = await new Promise((res) => { const r = db.transaction('plans', 'readonly').objectStore('plans').get(id); r.onsuccess = () => res(r.result) })
   const stateCount = await new Promise((res) => { const r = db.transaction('states', 'readonly').objectStore('states').count(); r.onsuccess = () => res(r.result) })

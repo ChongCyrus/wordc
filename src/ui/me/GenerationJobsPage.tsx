@@ -12,6 +12,8 @@ import {
 } from '../../data'
 import type { GenerationJob } from '../../data'
 import { useToast } from '../../app/toast'
+import { GenerationJobDetail } from './GenerationJobDetail'
+import { registerNativeBack } from '../study/lib/native-back'
 import { PageShell } from '../components/PageShell'
 import { EmptyState } from '../components/EmptyState'
 
@@ -41,6 +43,8 @@ export default function GenerationJobsPage() {
   const navigate = useNavigate()
   const [jobs, setJobs] = useState<GenerationJob[]>([])
   const [loading, setLoading] = useState(true)
+  /** 2026-12-08：当前查看详情的任务（null=列表视图） */
+  const [detailJob, setDetailJob] = useState<GenerationJob | null>(null)
   const [progressMap, setProgressMap] = useState<Record<string, { processed: number; total: number; success: number; failed: number; percent: number }>>({})
 
   const refresh = async () => {
@@ -72,6 +76,23 @@ export default function GenerationJobsPage() {
   useEffect(() => {
     void refresh()
   }, [])
+
+  /*
+   * 2026-12-08 用户报障（二次）：从任务详情按手机返回键，会直接回到「我的」。
+   *
+   * 根因：详情是**页内 state**（detailJob）而不是路由，路由始终是 /me/jobs，
+   * AppShell 的全局 handler 按设计父级把它送回 /me。
+   *
+   * 修复：详情打开时注册更"具体"的 handler（registerNativeBack 是栈式的，
+   * 会覆盖全局 handler），先关闭详情；关闭后再按才回到 /me。
+   */
+  useEffect(() => {
+    if (!detailJob) return undefined
+    return registerNativeBack(() => {
+      setDetailJob(null)
+      return true
+    })
+  }, [detailJob])
 
   const resume = async (job: GenerationJob) => {
     try {
@@ -107,11 +128,26 @@ export default function GenerationJobsPage() {
           清理已完成
         </button>
       </div>
-      {loading ? <div className="mm-caption">加载中…</div> : null}
-      {!loading && jobs.length === 0 ? (
+      {detailJob ? (
+        <GenerationJobDetail
+          job={detailJob}
+          onBack={() => setDetailJob(null)}
+          onChanged={() => {
+            void refresh().then(() => {
+              // 刷新后同步详情里的 job（保持应用状态最新）
+              void listGenerationJobs().then((list) => {
+                const latest = list.find((j) => j.id === detailJob.id)
+                if (latest) setDetailJob(latest)
+              })
+            })
+          }}
+        />
+      ) : null}
+      {!detailJob && loading ? <div className="mm-caption">加载中…</div> : null}
+      {!detailJob && !loading && jobs.length === 0 ? (
         <EmptyState title="暂无生成任务" description="在注释面/AI 面板发起批量生成后会出现在这里。" />
       ) : null}
-      {jobs.length > 0 ? (
+      {!detailJob && jobs.length > 0 ? (
         <div className="mm-list">
           {jobs.map((job) => (
             <div className="mm-row" key={job.id}>
@@ -143,6 +179,14 @@ export default function GenerationJobsPage() {
                     暂停
                   </button>
                 ) : null}
+                {/* 2026-12-08：任意状态都可查看逐条结果并筛选应用 */}
+                <button
+                  type="button"
+                  className="mm-btn mm-btn--sm"
+                  onClick={() => setDetailJob(job)}
+                >
+                  查看详情
+                </button>
                 {!['completed', 'canceled'].includes(job.status) ? (
                   <button
                     type="button"

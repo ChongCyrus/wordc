@@ -106,7 +106,7 @@ export async function loadAiSettings(): Promise<AiSettingsState> {
     maxCostPerRun: pickNumber(s['ai.maxCostPerRun'], 3, 0, 1000),
     ...(resolveThinking(s['ai.thinking']) ? { thinking: resolveThinking(s['ai.thinking']) } : {}),
     temperature: 0.3,
-    timeoutMs: 60_000,
+    timeoutMs: Math.floor(pickNumber(s['ai.timeoutMs'], 60_000, 10_000, 600_000)),
     proxyUrl: AI_PROXY_DEFAULT_URL,
     jsonMode: s['ai.jsonMode'] !== false, // 默认 true；显式 false 才关闭
   }
@@ -170,6 +170,7 @@ export async function saveAiSettings(patch: SaveAiSettingsOptions): Promise<AiSe
     if (cfg.jsonMode != null) next['ai.jsonMode'] = cfg.jsonMode
     // 2026-12-08：思考强度持久化（undefined 表示不改动）
     if (cfg.thinking != null) next['ai.thinking'] = cfg.thinking
+    if (cfg.timeoutMs != null) next['ai.timeoutMs'] = cfg.timeoutMs
     if (cfg.apiKey != null) {
       if (keyStorage === 'session') {
         setSessionApiKey(cfg.apiKey)
@@ -181,10 +182,13 @@ export async function saveAiSettings(patch: SaveAiSettingsOptions): Promise<AiSe
     }
   }
 
-  try {
-    if (Object.keys(next).length > 0) await updateSettings(next as never)
-  } catch {
-    // 校验失败不崩溃；返回最新可读状态，UI 对比期望值提示
+  if (Object.keys(next).length > 0) {
+    /*
+     * 2026-12-08 修复：原来 catch 静默吞错，导致「输入了但没存上」完全无感知
+     * （用户报障：设置后返回又恢复原样）。现在让错误抛给调用方，
+     * 由 UI 的 savePatch 统一 toast 提示，用户能看到失败原因。
+     */
+    await updateSettings(next as never)
   }
   return loadAiSettings()
 }

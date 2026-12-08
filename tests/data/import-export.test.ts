@@ -101,7 +101,7 @@ describe('AC5：可迁移包往返一致', () => {
     expect(withoutUpdatedAt(statesAfter).sort((a, b) => (a.wordId < b.wordId ? -1 : 1))).toEqual(
       withoutUpdatedAt(statesBefore).sort((a, b) => (a.wordId < b.wordId ? -1 : 1)),
     )
-    // decks / words / settings 一致
+    // decks / words / settings 完全一致
     expect(stableStringify(deckSort(await db.decks.toArray()))).toBe(stableStringify(deckSort(deckBefore)))
     expect(stableStringify(wordSort(await db.words.toArray()))).toBe(stableStringify(wordSort(wordsBefore)))
     expect(await getSettings()).toEqual(settingsBefore)

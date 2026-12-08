@@ -40,7 +40,7 @@ export interface Example {
 }
 
 export interface Mnemonic {
-  /** 助记类型（对齐MaiMemo：联想/谐音/词根/词源/串记/其他…） */
+  /** 助记类型（对齐墨墨：联想/谐音/词根/词源/串记/其他…） */
   type: '联想' | '谐音' | '词根' | '词源' | '串记' | '口诀' | '其他'
   text: string
   /** task-128：归属含义 id（`${wordId}#M{i}`）；缺省=词级（旧数据兼容） */
@@ -176,7 +176,7 @@ export interface Word {
   /** 词库内顺序（1 起） */
   order: number
   /**
-   * 官方词难度 d（1–10，WDR 难度；来自MaiMemo官方数据/前端，见 research 04 §11）。
+   * 官方词难度 d（1–10，WDR 难度；来自墨墨官方数据/前端，见 research 04 §11）。
    * 缺失 = undefined（先用 `DEFAULT_PARAMS.d0 = 5` 兜底，并在数据层标记 estimated）。
    * 用于初始化 `WordState.difficulty`（`createWordState({ difficulty: word.difficulty })`）。
    */
@@ -191,7 +191,7 @@ export interface Word {
   chapter?: string
   /** 0.15：用户后续加进内置 deck 的词（不是打包正文），迁移/备份按可变内容处理 */
   custom?: boolean
-  /** MaiMemo voc_id（若从MaiMemo导入过），仅本机参考 */
+  /** 墨墨 voc_id（若从墨墨导入过），仅本机参考 */
   maimemoVocId?: string
   /** F6：用户自定义笔记（词级或含义级；不写入内容包，AI 应用不覆盖） */
   userNotes?: UserNote[]
@@ -255,7 +255,7 @@ export interface RootEtymology {
 
 /**
  * familiar=认识(按钮1)  vague=模糊(按钮2)  forgot=不认识/忘记(按钮3)
- * 注：MaiMemo的「熟知 wellFamiliar」v1 不实现（用户需求只要三个按钮，D16 语境），类型不预留。
+ * 注：墨墨的「熟知 wellFamiliar」v1 不实现（用户需求只要三个按钮，D16 语境），类型不预留。
  */
 export type Rating = 'familiar' | 'vague' | 'forgot'
 
@@ -501,6 +501,17 @@ export type SettingsMap = {
    * 'off' = 显式关闭思考；'low'|'high'|'max' = 指定强度。
    */
   'ai.thinking': 'default' | 'off' | 'low' | 'high' | 'max'
+  /**
+   * 2026-12-08 用户需求：AI 请求超时（毫秒）。
+   * 复杂任务/思考强度高时 60s 不够，容易超时失败；可在设置里调大。
+   * 范围 10s–600s。
+   */
+  'ai.timeoutMs': number
+  /**
+   * 2026-12-08 用户需求：w-c 页是否显示侧边「增加不熟悉度」按钮。
+   * 开启后点一次 = 在注释面点对应含义行（clicks+1）。
+   */
+  'memory.showFamiliarityButton': boolean
   /** ⚠️ 敏感：仅本机，不导出、不进日志/错误摘要（掩码显示） */
   'ai.apiKey': string
   /** Key 存储方式：persistent=存 IndexedDB（默认）；session=仅内存，刷新失效 */
@@ -522,7 +533,7 @@ export type SettingsMap = {
    */
   'ai.promptOverrides': string
   // —— 数据 ——
-  'data.maimemoToken': string // MaiMemo个人 Token（仅本机，D23）
+  'data.maimemoToken': string // 墨墨个人 Token（仅本机，D23）
   'data.proxyUrl': string // 本地代理地址（CORS 绕行）
   'data.selectedDeckId': string // 当前在学词库 id
 }

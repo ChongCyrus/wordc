@@ -117,7 +117,7 @@ export function DerivationTerm({ label = '推导' }: { label?: string }) {
 }
 
 /**
- * 「词根词缀法记忆流程」说明块（与 0.3.x 起的 w-c 页文案、class 一致）。
+ * 「词根词缀法记忆流程」说明块（与 0.3.x 起的 w-c 页文案、class 完全一致）。
  * `defaultOpen` 仅供测试/需要默认展开的场景使用。
  */
 export function RootProcessDetails({ defaultOpen = false }: { defaultOpen?: boolean }) {

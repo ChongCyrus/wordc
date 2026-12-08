@@ -32,7 +32,7 @@ try {
   if (FIXTURE) await maybeLoadFixture(page)
   console.log('[batch] fixture loaded')
   await page.evaluate(async () => {
-    const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+    const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
     const words = await new Promise((res) => { const r = db.transaction('words', 'readonly').objectStore('words').getAll(); r.onsuccess = () => res(r.result) })
     await new Promise((res, rej) => {
       const tx = db.transaction('words', 'readwrite')
@@ -41,7 +41,7 @@ try {
     })
   })
   await page.evaluate(async () => {
-    const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+    const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
     await new Promise((res, rej) => {
       const tx = db.transaction('settings', 'readwrite')
       for (const [key, value] of Object.entries({ 'ai.baseUrl': 'https://api.deepseek.com', 'ai.apiKey': 'sk-TEST', 'ai.model': 'deepseek-chat', 'study.markRareCoreSenses': true })) tx.objectStore('settings').put({ key, value, updatedAt: Date.now() })
@@ -135,7 +135,7 @@ try {
     record('applySummary', summary)
     assert(/含义 [1-9]\d* 条 · 本义 [1-9]\d* 条/.test(summary), `应用汇总数字应正确（含义/本义均>0），实际 ${summary}`)
     const coreRows = await page.evaluate(async () => {
-      const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+      const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
       const w = await new Promise((res) => { const r = db.transaction('words', 'readonly').objectStore('words').get('kaoyan-2027-dagang:denounce'); r.onsuccess = () => res(r.result) })
       return w?.rareCoreSenses?.length ?? 0
     })

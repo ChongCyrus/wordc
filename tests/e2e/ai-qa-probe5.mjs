@@ -13,7 +13,7 @@ await gen.getByRole('button',{name:'指定含义',exact:true}).click(); await t(
 const c1=gen.getByRole('checkbox',{name:'选择含义 c1'}); await c1.click(); await t('meanings c1')
 await page.waitForTimeout(1500); console.log('meanings c1 text', (await gen.innerText()).replace(/\s+/g,' ').match(/目标：[^|]*/)?.[0])
 const c2=gen.getByRole('checkbox',{name:'选择含义 c2'}); await c2.click(); await t('meanings c1+c2')
-console.log('rejects', await page.evaluate(async()=>{const db=await new Promise(r=>{const q=indexedDB.open('wordc');q.onsuccess=()=>r(q.result)});return await new Promise(r=>{const q=db.transaction('contentRejects','readonly').objectStore('contentRejects').count();q.onsuccess=()=>r(q.result)})}))
+console.log('rejects', await page.evaluate(async()=>{const db=await new Promise(r=>{const q=indexedDB.open('momo-reword');q.onsuccess=()=>r(q.result)});return await new Promise(r=>{const q=db.transaction('contentRejects','readonly').objectStore('contentRejects').count();q.onsuccess=()=>r(q.result)})}))
 // current word scope
 await gen.getByRole('button',{name:'当前词',exact:true}).click(); await t('word scope')
 console.log('after word text', (await gen.innerText()).replace(/\s+/g,' ').match(/目标：[^|]*/)?.[0])

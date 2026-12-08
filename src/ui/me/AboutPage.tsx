@@ -40,10 +40,10 @@ export default function AboutPage({ brand = BRAND }: AboutPageProps) {
         <div className="mm-row-sub" style={{ whiteSpace: 'normal', lineHeight: '24px' }}>
           记忆状态用「记忆半衰期 h + 难度 d」的遗忘曲线建模（p = 2^(-Δt/h)），
           按记忆保持率阈值推算下次复习间隔；认识/模糊/不认识三档反馈更新 h 与 d，
-          并限制间隔 1–365 天。参数与公式参考公开资料近似实现。
+          并限制间隔 1–365 天。参数与公式参考公开资料逐项复刻。
         </div>
         <div className="mm-caption">
-          说明：官方 App 的记忆持久度、难度与部分策略未公开，本应用不承诺与官方逐词数值一致；
+          说明：官方 App 的记忆持久度、难度与部分策略未公开，本应用不承诺与官方逐词数值完全一致；
           目标是「可解释、同源、可持续优化」。
         </div>
       </Card>

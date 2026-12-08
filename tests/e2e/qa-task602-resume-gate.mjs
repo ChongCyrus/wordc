@@ -19,7 +19,7 @@ await page.route('**/chat/completions', async (route) => {
 try {
   await page.goto(BASE, { waitUntil: 'domcontentloaded', timeout: 90_000 }); if (FIXTURE) await maybeLoadFixture(page)
   await page.evaluate(async () => {
-    const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+    const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
     const rows = [['ai.enabled', true], ['ai.provider', 'openai-compatible'], ['ai.baseUrl', 'https://api.deepseek.com'], ['ai.model', 'deepseek-chat'], ['ai.apiKey', 'sk-TEST'], ['ai.keyStorage', 'persistent'], ['ai.jsonMode', true]]
     await new Promise((res, rej) => { const tx = db.transaction('settings', 'readwrite'); for (const [key, value] of rows) tx.objectStore('settings').put({ key, value, updatedAt: Date.now() }); tx.oncomplete = res; tx.onerror = () => rej(tx.error) })
     const words = await new Promise((res) => { const r = db.transaction('words', 'readonly').objectStore('words').getAll(); r.onsuccess = () => res(r.result) })
@@ -35,7 +35,7 @@ try {
   await page.getByRole('button', { name: /统一生成/ }).click()
   await page.waitForFunction(() => /统一生成完成|统一生成失败/.test(document.body.innerText), null, { timeout: 30_000 }).catch(() => {})
   await page.waitForTimeout(900)
-  const job = await page.evaluate(async () => { const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) }); const row = await new Promise((res) => { const r = db.transaction('meta', 'readonly').objectStore('meta').get('ai.generationJobs'); r.onsuccess = () => res(r.result?.value) }); return row?.[0] })
+  const job = await page.evaluate(async () => { const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) }); const row = await new Promise((res) => { const r = db.transaction('meta', 'readonly').objectStore('meta').get('ai.generationJobs'); r.onsuccess = () => res(r.result?.value) }); return row?.[0] })
   const unique = new Set((job?.results ?? []).map((r) => r.wordId)).size
   const counts = { status: job?.status, cursor: job?.cursor, targetTotal: job?.targetTotal, results: job?.results?.length, uniqueResults: unique, failed: job?.failed?.length, failedSample: (job?.failed ?? []).slice(0, 3) }
   record('jobAfter', counts)

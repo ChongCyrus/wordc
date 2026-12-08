@@ -46,7 +46,7 @@ export interface MarkdownTextProps {
   text: string
   /**
    * 0.23.4：需要高亮为 nc 的含义标签；命中行会加 `[nc]` 前缀 + `derivation-md-nc` 样式。
-   * 不传/空数组时行为与旧版一致。
+   * 不传/空数组时行为与旧版完全一致。
    */
   ncLabels?: readonly string[]
 }

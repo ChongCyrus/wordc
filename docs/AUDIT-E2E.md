@@ -3,7 +3,7 @@
 > 审计目标：0.3.93（冻结新功能）发布前，对核心用户路径做系统化 E2E 覆盖盘点。
 > 当前执行基线：`index-Y5pjUVJM.js`（0.3.92 构建，4173 production dist）。
 > **最终 0.3.93 重打后必须用新入口复跑本文标“待终包”的项。**
-> 原则：不修改 `src`、不调用真实 AI/MaiMemo API；fixture pack 请求统一 abort；仅用 mock/本地 DB。
+> 原则：不修改 `src`、不调用真实 AI/墨墨 API；fixture pack 请求统一 abort；仅用 mock/本地 DB。
 
 ## 1. 结论摘要
 

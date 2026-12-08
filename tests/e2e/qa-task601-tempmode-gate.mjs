@@ -10,7 +10,7 @@ const { page, close } = await launch(); const errors = watchErrors(page)
 if (FIXTURE) await page.route('**/packs/**', (r) => r.abort())
 const W = (name) => `kaoyan-2027-dagang:${name}`
 const readState = (wordId) => page.evaluate(async (id) => {
-  const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+  const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
   const state = await new Promise((res) => { const r = db.transaction('states', 'readonly').objectStore('states').get(id); r.onsuccess = () => res(r.result ?? null) })
   const logs = await new Promise((res) => { const r = db.transaction('reviewLogs', 'readonly').objectStore('reviewLogs').getAll(); r.onsuccess = () => res(r.result ?? []) })
   return { state, logs: logs.filter((l) => l.wordId === id).length }
@@ -25,7 +25,7 @@ const openTemp = async (wordId, mode) => {
 try {
   await page.goto(BASE, { waitUntil: 'domcontentloaded', timeout: 90_000 }); if (FIXTURE) await maybeLoadFixture(page)
   await page.waitForTimeout(800)
-  const clean = await page.evaluate(async (ids) => { const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) }); for (const id of ids) { await new Promise((res) => { const tx = db.transaction('states', 'readwrite'); tx.objectStore('states').delete(id); tx.oncomplete = res }); const logs = await new Promise((res) => { const r = db.transaction('reviewLogs', 'readonly').objectStore('reviewLogs').getAll(); r.onsuccess = () => res(r.result ?? []) }); for (const l of logs.filter((l) => l.wordId === id)) await new Promise((res) => { const tx = db.transaction('reviewLogs', 'readwrite'); tx.objectStore('reviewLogs').delete(l.id); tx.oncomplete = res }) } }, [W('abandon'), W('ability'), W('abnormal')])
+  const clean = await page.evaluate(async (ids) => { const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) }); for (const id of ids) { await new Promise((res) => { const tx = db.transaction('states', 'readwrite'); tx.objectStore('states').delete(id); tx.oncomplete = res }); const logs = await new Promise((res) => { const r = db.transaction('reviewLogs', 'readonly').objectStore('reviewLogs').getAll(); r.onsuccess = () => res(r.result ?? []) }); for (const l of logs.filter((l) => l.wordId === id)) await new Promise((res) => { const tx = db.transaction('reviewLogs', 'readwrite'); tx.objectStore('reviewLogs').delete(l.id); tx.oncomplete = res }) } }, [W('abandon'), W('ability'), W('abnormal')])
   record('clean', clean)
   // practice
   const p0 = await readState(W('abandon')); const prac = await openTemp(W('abandon'), 'practice')

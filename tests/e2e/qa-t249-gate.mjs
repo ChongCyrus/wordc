@@ -29,7 +29,7 @@ try {
   await page.goto(BASE, { waitUntil: 'domcontentloaded', timeout: 90_000 })
   if (FIXTURE) await maybeLoadFixture(page)
   await page.evaluate(async () => {
-    const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+    const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
     const now = Date.now()
     await new Promise((res, rej) => {
       const tx = db.transaction(['packs', 'packItems', 'words', 'settings'], 'readwrite')

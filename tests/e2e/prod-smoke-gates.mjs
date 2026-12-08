@@ -26,7 +26,7 @@ const deckDeadline = Date.now() + 45_000
 while (Date.now() < deckDeadline) {
   const ready = await page.evaluate(async () => {
     try {
-      const db = await new Promise((resolve, reject) => { const r = indexedDB.open('wordc'); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error) })
+      const db = await new Promise((resolve, reject) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error) })
       const count = (store) => new Promise((resolve) => { const r = db.transaction(store, 'readonly').objectStore(store).count(); r.onsuccess = () => resolve(r.result); r.onerror = () => resolve(0) })
       return (await count('decks')) >= 1 && (await count('words')) >= 1
     } catch { return false }
@@ -50,7 +50,7 @@ await page.waitForTimeout(1500)
 // （manual 交互/弹窗由 qa-task260/272/274 等专用 gate 覆盖）
 await page.evaluate(async () => {
   const db = await new Promise((resolve, reject) => {
-    const r = indexedDB.open('wordc')
+    const r = indexedDB.open('momo-reword')
     r.onsuccess = () => resolve(r.result)
     r.onerror = () => reject(r.error)
   })

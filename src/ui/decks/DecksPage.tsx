@@ -447,8 +447,9 @@ export default function DecksPage() {
                   <span className="mm-row-main">
                     <span className="mm-row-title">{row.deck.name}</span>
                     <span className="mm-row-sub">
-                      {row.progress.wordCount} 词 · 已学 {row.progress.studiedCount} · 到期{' '}
-                      {row.progress.dueCount}
+                      {row.progress.wordCount} 词 · 已学 {row.progress.studiedCount}
+                      {/* 2026-12-08：改用「今日还能复习」（排除今天已复习），避免复习完仍显示到期数 */}
+                      {(row.progress.dueTodayCount ?? 0) > 0 ? ` · 今日还能复习 ${row.progress.dueTodayCount}` : ''}
                       {row.deck.id === currentRow?.deck.id ? ' · 当前在学' : ''}
                     </span>
                   </span>

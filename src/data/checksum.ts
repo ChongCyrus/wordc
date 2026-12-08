@@ -2,7 +2,7 @@
  * 稳定序列化 + 校验和（SPEC §1.1 / §6.2）。
  *
  * - `stableStringify`：对象 key 递归排序、数组保持顺序、无空白 —— 保证同一份数据在任何端
- *   序列化结果一致，checksum 可复现。
+ *   序列化结果完全一致，checksum 可复现。
  * - `computeChecksum`：优先 `crypto.subtle` 的 SHA-256；**非安全上下文**（例如局域网 http
  *   访问的 PWA，`crypto.subtle` 为 undefined）降级为 FNV-1a 64 位，并在导出文件的
  *   `meta.checksumAlgo` 标注。
@@ -53,7 +53,7 @@ export function stableStringify(value: unknown): string {
 
 /**
  * 0.4.0/task-282：异步稳定序列化；大数据 stringify 每 ~128KB/200 字段让出主线程（setTimeout 0），
- * 输出与 stableStringify 一致（键排序/undefined 过滤）。
+ * 输出与 stableStringify 完全一致（键排序/undefined 过滤）。
  */
 export async function stableStringifyAsync(
   value: unknown,

@@ -600,9 +600,21 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  /*
+   * 2026-12-08 用户要求：把「只记本义」模式的位置稳定方案迁移到所有记忆模式。
+   *
+   * 旧版只有 `.memory-stage--with-top-controls`（只记本义）做了两件事：
+   *   1) justify-content: flex-start —— 不从垂直居中排
+   *   2) padding-top: 20px —— 固定顶部留白
+   * 因此每页卡片都从同一垂直位置开始，翻页时位置一致、不跳。
+   *
+   * 其它模式原来是 justify-content: center：内容高度一变就重新居中，
+   * 卡片上下位置随之变化 → 表现为「翻页后跳回顶部 / 位置不一致」。
+   * 现统一改为顶部对齐（同一原理），四种模式行为一致。
+   */
+  justify-content: flex-start;
   gap: 20px;
-  padding: 12px 16px 88px;
+  padding: 20px 16px 88px;
   cursor: pointer;
   touch-action: manipulation;
   animation: study-fade-in 240ms var(--mm-ease-out) both;
@@ -3046,4 +3058,85 @@ pre.derivation-map-text .derivation-md-nc {
 .core-senses[hidden],
 .meanings[hidden] {
   display: none;
+}
+
+/* ============================================================
+   AI 生成任务详情（2026-12-08 用户需求）
+   逐条结果 + 状态筛选 + 批量应用
+   ============================================================ */
+.job-detail { display: flex; flex-direction: column; gap: 10px; }
+.job-detail-head { display: flex; align-items: center; gap: 10px; }
+.job-detail-title { font-size: 15px; font-weight: var(--mm-weight-semibold, 600); }
+.job-detail-stats { font-size: 12px; color: var(--mm-text-2); }
+.job-detail-filters { display: flex; flex-wrap: wrap; gap: 6px; }
+.job-detail-filters .mm-btn.is-active {
+  background: var(--mm-accent, #35d6a4);
+  color: #06231a;
+  border-color: transparent;
+}
+.job-detail-search { width: 100%; }
+.job-detail-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.job-detail-list {
+  display: flex; flex-direction: column; gap: 6px;
+  max-height: 55vh; overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.job-detail-row {
+  display: flex; align-items: flex-start; gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--mm-border);
+  border-radius: 8px;
+  background: var(--mm-surface-2, rgba(255, 255, 255, 0.04));
+  cursor: pointer;
+}
+.job-detail-row-icon { flex: 0 0 auto; width: 15px; text-align: center; color: var(--mm-text-3); }
+.job-detail-row-main { flex: 1 1 auto; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.job-detail-row-word { font-weight: var(--mm-weight-semibold, 600); font-size: 13px; }
+.job-detail-row-sub {
+  font-size: 11px; line-height: 1.4; color: var(--mm-text-2);
+  overflow-wrap: anywhere; white-space: normal;
+}
+
+/* ============================================================
+   w-c 页侧边「增加不熟悉度」按钮（2026-12-08 用户需求）
+   点击 = 在注释面点该含义行（clicks+1）。设置可关。
+   ============================================================ */
+.wc-familiarity-btn {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 6;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 6px;
+  border-radius: 10px;
+  border: 1px solid var(--mm-border, rgba(255, 255, 255, 0.14));
+  background: var(--mm-surface-2, rgba(255, 255, 255, 0.06));
+  color: var(--mm-text-1, #f2f4f7);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  max-width: 74px;
+}
+.wc-familiarity-btn:active {
+  transform: translateY(-50%) scale(0.96);
+}
+.wc-familiarity-btn__label {
+  font-size: 11px;
+  line-height: 1.25;
+  writing-mode: vertical-rl;
+  letter-spacing: 0.05em;
+  color: var(--mm-text-2, #a8b0bd);
+}
+.wc-familiarity-btn__sub {
+  font-size: 10px;
+  line-height: 1;
+  color: var(--mm-accent, #35d6a4);
+  font-weight: var(--mm-weight-semibold, 600);
+}
+/* 竖排时避免与卡片内容重叠：给卡片留右侧空间 */
+.memory-stage:has(> .wc-familiarity-btn) .wc-card {
+  margin-right: 44px;
 }

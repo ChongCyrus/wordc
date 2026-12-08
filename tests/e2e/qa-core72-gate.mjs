@@ -24,11 +24,11 @@ await page.route('**/chat/completions', async (route) => {
   await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ choices: [{ message: { content: JSON.stringify(payload) } }] }) })
 })
 const setSettings = async (pairs) => page.evaluate(async (pairs) => {
-  const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+  const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
   await new Promise((res, rej) => { const tx = db.transaction('settings', 'readwrite'); for (const [key, value] of Object.entries(pairs)) tx.objectStore('settings').put({ key, value, updatedAt: Date.now() }); tx.oncomplete = res; tx.onerror = () => rej(tx.error) })
 }, pairs)
 const dbStats = async () => page.evaluate(async () => {
-  const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+  const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
   const state = await new Promise((res) => { const r = db.transaction('states', 'readonly').objectStore('states').get('kaoyan-2027-dagang:denounce'); r.onsuccess = () => res(r.result) })
   const core = state?.coreSenseStats ?? {}
   const coreVals = Object.values(core).map((v) => ({ clicks: v?.clicks ?? 0, encounters: v?.encounters ?? 0 }))
@@ -40,7 +40,7 @@ try {
   await page.goto(BASE, { waitUntil: 'domcontentloaded', timeout: 90_000 })
   if (FIXTURE) await maybeLoadFixture(page)
   await page.evaluate(async () => {
-    const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+    const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
     const now = Date.now()
     await new Promise((res, rej) => {
       const tx = db.transaction(['packs', 'packItems', 'words', 'settings'], 'readwrite')
@@ -135,7 +135,7 @@ try {
   await page.screenshot({ path: join(OUT, '39-core-reenter-390.png') }).catch(() => {})
   // fixture 兜底：reload 前清 rareCoreSenses/rareMeaningIds，避免默认排除 rare 回退普通加权
   await page.evaluate(async () => {
-    const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+    const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
     const id = await new Promise((res) => { const r = db.transaction('meta', 'readonly').objectStore('meta').get('plan.activeId'); r.onsuccess = () => res(r.result?.value) })
     const plan = await new Promise((res) => { const r = db.transaction('plans', 'readonly').objectStore('plans').get(id); r.onsuccess = () => res(r.result) })
     const target = plan?.wordIds?.indexOf('kaoyan-2027-dagang:denounce') ?? -1
@@ -147,7 +147,7 @@ try {
   await page.waitForFunction(() => /CORE72本义助记文本/.test(document.body.innerText), null, { timeout: 5000 })
   const reloaded = (await page.locator('.memory-stage').innerText()).replace(/\s+/g, ' ')
   const reloadDiag = await page.evaluate(async () => {
-    const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+    const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
     const id = await new Promise((res) => { const r = db.transaction('meta', 'readonly').objectStore('meta').get('plan.activeId'); r.onsuccess = () => res(r.result?.value) })
     const plan = await new Promise((res) => { const r = db.transaction('plans', 'readonly').objectStore('plans').get(id); r.onsuccess = () => res(r.result) })
     const setting = await new Promise((res) => { const r = db.transaction('settings', 'readonly').objectStore('settings').get('memory.weightedCoreSenseOnly'); r.onsuccess = () => res(r.result?.value) })

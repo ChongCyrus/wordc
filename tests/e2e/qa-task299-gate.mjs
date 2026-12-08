@@ -12,7 +12,7 @@ await page.route('**/chat/completions', async (route) => {
   await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ choices: [{ message: { content: '{"rareMeaningIndexes":[],"rareCoreSenseIndexes":[]}' } }], usage: { prompt_tokens: 10, completion_tokens: 2 } }) })
 })
 const setAi = () => page.evaluate(async () => {
-  const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+  const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
   const rows = [
     ['ai.enabled', true], ['ai.provider', 'openai-compatible'], ['ai.baseUrl', 'https://api.deepseek.com'],
     ['ai.model', 'deepseek-chat'], ['ai.apiKey', 'sk-TEST'], ['ai.keyStorage', 'persistent'], ['ai.transport', 'auto'],
@@ -48,7 +48,7 @@ try {
   await page.screenshot({ path: join(OUT, '121-rare-batch-preview-390.png') }).catch(() => {})
   await apply.click({ force: true }); await page.waitForTimeout(2000)
   const checked = await page.evaluate(async () => {
-    const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+    const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
     const words = await new Promise((res) => { const r = db.transaction('words', 'readonly').objectStore('words').getAll(); r.onsuccess = () => res(r.result) })
     const ids = ['embrace','embed','embody','embryo'].map((x) => `kaoyan-2027-dagang:${x}`)
     return ids.map((id) => { const w = words.find((x) => x.id === id); return { id, checkedAt: w?.rareMarkCheckedAt ?? null, version: w?.rareMarkVersion ?? null, rareIds: w?.rareMeaningIds ?? null } })

@@ -15,7 +15,7 @@ try {
   await page.goto(BASE, { waitUntil: 'domcontentloaded', timeout: 90_000 })
   if (FIXTURE) await maybeLoadFixture(page)
   await page.evaluate(async () => {
-    const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+    const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
     const id = await new Promise((res) => { const r = db.transaction('meta', 'readonly').objectStore('meta').get('plan.activeId'); r.onsuccess = () => res(r.result?.value) })
     await new Promise((res, rej) => { const tx = db.transaction(['plans', 'settings'], 'readwrite'); const st = tx.objectStore('plans'); const g = st.get(id); g.onsuccess = () => { const p = g.result; if (p) st.put({ ...p, index: 1 }) }; tx.objectStore('settings').put({ key: 'study.hideRareBlocks', value: false, updatedAt: Date.now() }); tx.oncomplete = res; tx.onerror = () => rej(tx.error) })
   })

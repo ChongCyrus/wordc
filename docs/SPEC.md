@@ -10,8 +10,8 @@
 
 ## 0. 开工前必读（5 条硬约定）
 
-1. **对外表述**：统一「**同源 MM/DHP 记忆模型 + 间隔重复调度**」，**禁止**宣称「每个单词的复习时间与MaiMemo App 一致」（D11）。
-2. **数据只存本机**（IndexedDB），无后端；MaiMemo API 走「用户 Token + 本地代理」（D3/D23）。
+1. **对外表述**：统一「**同源 MM/DHP 记忆模型 + 间隔重复调度**」，**禁止**宣称「每个单词的复习时间与墨墨 App 完全一致」（D11）。
+2. **数据只存本机**（IndexedDB），无后端；墨墨 API 走「用户 Token + 本地代理」（D3/D23）。
 3. **分层不许越界**（D27）：`src/core` 纯 TS；`src/data` 唯一可碰 IndexedDB / fetch；`src/ui` 只展示；`src/app` 只装配。
    `tests/architecture.test.ts` 已会拦截 core 越界。
 4. **脚手架现状**：`src/core/types.ts`、`src/core/scheduling.ts`、`src/data/db.ts` 是 **arch 的占位实现**
@@ -90,7 +90,7 @@ export interface Example {
 }
 
 export interface Mnemonic {
-  /** 助记类型（对齐MaiMemo：联想/谐音/词根/词源/串记/其他…） */
+  /** 助记类型（对齐墨墨：联想/谐音/词根/词源/串记/其他…） */
   type: '联想' | '谐音' | '词根' | '词源' | '串记' | '口诀' | '其他'
   text: string
 }
@@ -143,7 +143,7 @@ export interface Word {
   examCount?: number
   /** 章节（商业词表 '必考词 Unit 1'；大纲词表为分类名） */
   chapter?: string
-  /** MaiMemo voc_id（若从MaiMemo导入过），仅本机参考 */
+  /** 墨墨 voc_id（若从墨墨导入过），仅本机参考 */
   maimemoVocId?: string
   createdAt: number
 }
@@ -151,7 +151,7 @@ export interface Word {
 // ============ 记忆状态 ============
 export type Rating = 'familiar' | 'vague' | 'forgot'
 // familiar=认识(按钮1)  vague=模糊(按钮2)  forgot=不认识/忘记(按钮3)
-// 注：MaiMemo的「熟知 wellFamiliar」v1 不实现（用户需求只要三个按钮，D16 语境），类型不预留。
+// 注：墨墨的「熟知 wellFamiliar」v1 不实现（用户需求只要三个按钮，D16 语境），类型不预留。
 
 export type Phase = 'new' | 'learning' | 'review' | 'lapsed' | 'mastered' | 'suspended'
 
@@ -266,7 +266,7 @@ export type SettingsMap = {
   'app.theme': 'system' | 'light' | 'dark'
   'app.reduceMotion': boolean
   // —— 数据 ——
-  'data.maimemoToken': string        // MaiMemo个人 Token（仅本机，D23）
+  'data.maimemoToken': string        // 墨墨个人 Token（仅本机，D23）
   'data.proxyUrl': string            // 本地代理地址（CORS 绕行）
   'data.selectedDeckId': string      // 当前在学词库 id
 }
@@ -304,7 +304,7 @@ export interface MetaRecord<T = unknown> {
 | `meaningStats[meaningId]` | `{clicks:0, encounters:0}` | 缺失即 0/0，展示 `—` |
 | 设置项 | 见 §5 表 | 越界值读时 clamp，不抛错 |
 
-### 1.4 id 生成规则（**必须一致，否则跨端/导入导出对不上**）
+### 1.4 id 生成规则（**必须完全一致，否则跨端/导入导出对不上**）
 
 ```ts
 // 1) 规范化：去首尾空白 → 合并连续空白为单空格 → 小写
@@ -371,12 +371,12 @@ export interface DeckFile {
   "deck": {
     "id": "kaoyan-2027-dagang",
     "name": "2025考研英语词汇商业词表（5528 词）",
-    "description": "MaiMemo内置词库导出的 2025 版商业词表词表，释义来自 ECDICT。",
+    "description": "墨墨内置词库导出的 2025 版商业词表词表，释义来自 ECDICT。",
     "source": "builtin",
     "builtinKey": "dagang-2025",
     "wordCount": 5528,
     "version": 1,
-    "license": "词表版权归MaiMemo背单词/商业词表出版方，仅限个人学习，禁止商用",
+    "license": "词表版权归墨墨背单词/商业词表出版方，仅限个人学习，禁止商用",
     "isDefault": true,
     "createdAt": 1762790000000,
     "updatedAt": 1762790000000
@@ -403,7 +403,7 @@ export interface DeckFile {
   ],
   "meta": {
     "wordCount": 5528,
-    "license": "词表版权归MaiMemo背单词/商业词表出版方，仅限个人学习，禁止商用",
+    "license": "词表版权归墨墨背单词/商业词表出版方，仅限个人学习，禁止商用",
     "copyrightNotice": "非官方词表，禁止商用；2027 版尚未公开。"
   }
 }
@@ -470,7 +470,7 @@ export class AppDatabase extends Dexie {
   meta!: EntityTable<MetaRecord, 'key'>
 
   constructor() {
-    super('wordc')
+    super('momo-reword')
     this.version(1).stores({
       // 词库：按来源、更新时间查
       decks: 'id, name, source, builtinKey, updatedAt',
@@ -1126,7 +1126,7 @@ advanceMemory(state, random):               // 仅 sequential 需要调用
   `phrase.meaningId === 当前 activeMeaningId`，最多 3 条；`meaningId` 缺失（未归属/旧数据）**不显示**
   （用户要求只显示当前 c，宁可不显示也不展示词级全量）。
 - 关闭：整块不渲染、不占位。
-- v1 不做「自动生成词组」（MaiMemo词组数据拿不到，D24）。
+- v1 不做「自动生成词组」（墨墨词组数据拿不到，D24）。
 
 ### 4.5 字号 / 卡片大小
 
@@ -1200,8 +1200,8 @@ advanceMemory(state, random):               // 仅 sequential 需要调用
 | `app.fontScale` | number | **1.0** | 0.9–1.2，步 0.05 | 全局字号倍数（乘 token） | Slider |
 | `app.theme` | string | `'system'` | `system`/`light`/`dark` | `<html data-theme>`（arch 已实现 `useTheme`，`system` 不写属性） | Radio 3 项 |
 | `app.reduceMotion` | boolean | **false** | — | 动效时长 1ms（同时尊重 `prefers-reduced-motion`） | Switch |
-| `data.maimemoToken` | string | `''` | 任意字符串（≤2048） | 仅存本机，用于MaiMemo导入；**不得打日志/导出** | 弹层输入 password |
-| `data.proxyUrl` | string | `'http://127.0.0.1:8787'` | `''` 或 http(s) URL | MaiMemo API 代理地址（CORS，D23） | 输入行 |
+| `data.maimemoToken` | string | `''` | 任意字符串（≤2048） | 仅存本机，用于墨墨导入；**不得打日志/导出** | 弹层输入 password |
+| `data.proxyUrl` | string | `'http://127.0.0.1:8787'` | `''` 或 http(s) URL | 墨墨 API 代理地址（CORS，D23） | 输入行 |
 | `data.selectedDeckId` | string | `'kaoyan-2027-dagang'` | 必须是存在的 deck id | 首页/学习页当前词库 | 词库页「设为在学」 |
 | `study.newWordOrder` | string | **`'random'`** | `order` / `random` | 新词顺序：random 用 plan 稳定种子（同一天退出重进/改学习量顺序不变） | 分段控件 |
 | `study.dailyReviewCap` | number | **0** | 0–9999 整数（0=不限） | 每日自动入队复习上限；超出顺延 backlog、不改 dueAt；手动加学/回炉不受限 | 数字输入 |
@@ -1314,7 +1314,7 @@ export interface ImportReport {
 
 ---
 
-## 7. MaiMemo导入通道（D23/D24，task-8）
+## 7. 墨墨导入通道（D23/D24，task-8）
 
 ### 7.1 结论与边界（不可越线）
 
@@ -1335,7 +1335,7 @@ Base：`https://open.maimemo.com/open`；Header：`Authorization: Bearer <token>
 |---|---|---|
 | 拼写 → voc_id | `GET /api/v1/memo/vocabulary?spelling=apple`；批量 `POST /api/v1/memo/vocabulary/query {spellings:[…]}` ≤1000 | 旧路径 `/open/api/v1/vocabulary` 兼容回退 |
 | 拉全量学习记录 | `POST /api/v1/memo/study/query_study_records {next_study_date:{start,end}, limit:1000}` | 分页：用上一页最后一条 `next_study_date` 作下一页 start，`voc_id` 去重；`as_count:true` 取总数校验 |
-| 今日进度（可选） | `POST /api/v1/memo/study/get_study_progress` | 首页「MaiMemo今日进度」增强，v1 可选 |
+| 今日进度（可选） | `POST /api/v1/memo/study/get_study_progress` | 首页「墨墨今日进度」增强，v1 可选 |
 | 今日单词（可选） | `POST /api/v1/memo/study/get_today_items` | 同上 |
 | 频控 | 10s/20 次，60s/40 次，5h/2000 次 | 每页请求间隔 ≥200ms；单次导入 ≤20 页先提示 |
 
@@ -1359,7 +1359,7 @@ Base：`https://open.maimemo.com/open`；Header：`Authorization: Bearer <token>
 
 **导入报告**：成功 N 词 / 未匹配 M 词（列前 20 个拼写，提供「加入当前词库」「忽略」）/ 跳过 K 条（解析失败）。导入**只改 states，不改 builtin 词表**。
 
-**手动降级**：设置页提供「粘贴MaiMemo学习记录 JSON」输入（用户自行从官方 demo/导出获取），格式 = `StudyRecord[]`，走同一映射器 → 同样生成报告。
+**手动降级**：设置页提供「粘贴墨墨学习记录 JSON」输入（用户自行从官方 demo/导出获取），格式 = `StudyRecord[]`，走同一映射器 → 同样生成报告。
 
 ---
 
@@ -1405,7 +1405,7 @@ Base：`https://open.maimemo.com/open`；Header：`Authorization: Bearer <token>
 | 文件 | 职责 |
 |---|---|
 | `src/ui/home/HomePage.tsx` | 今日任务卡（待复习/待新学/今日进度/开始学习）、当前词库卡、连续打卡、空状态 |
-| `src/ui/decks/DecksPage.tsx` | 当前在学、全部词库列表（进度）、新建/重命名/删除、导入词库、从MaiMemo导入、导出 |
+| `src/ui/decks/DecksPage.tsx` | 当前在学、全部词库列表（进度）、新建/重命名/删除、导入词库、从墨墨导入、导出 |
 | `src/ui/decks/DeckDetailPage.tsx` | 统计条 + 分段（全部/已学/未学）+ 虚拟滚动列表 + 搜索 + 行点击弹层 + 删除单词 |
 | `src/ui/stats/StatsPage.tsx` | 概览三数字、今日反馈堆叠条、近 14 天柱状图（**纯 SVG**）、不熟悉度 Top 5 |
 | `src/ui/me/MePage.tsx` | 头像/词汇量/打卡、学习数据入口、数据管理入口、设置、关于 |
@@ -1521,7 +1521,7 @@ export {
 export type { ImportOptions, ExportOptions } from './import-export'
 // —— 统计 ——
 export { getStatsOverview, getDailyStats, getDailyStatsRange, getUnfamiliarTop } from './stats.repo'
-// —— MaiMemo API（task-8，单独出口文件）——
+// —— 墨墨 API（task-8，单独出口文件）——
 export {
   importMaimemoProgress, importMaimemoRecords, setMaimemoSession,
 } from './api/maimemo'
@@ -1672,13 +1672,13 @@ export function importMaimemoRecords(records: unknown[]): Promise<MaimemoImportR
 |---|---|---|---|
 | 1 | 默认词库 = **商业词表 2025（5528 词）**，第二 = 大纲 5528 | research 建议：默认用大纲 5530（版权更干净） | **D20 拍板商业词表默认**；产品内必须标注「非官方、仅个人学习、禁止商用」（D20/§6）；若 Lead 后改主意，只改 `isDefault` 与默认选中，不影响代码结构 |
 | 2 | 学习量与默认 `dailyGoal=30` | research 默认 100（ALGO_CONST.DEFAULT_DAILY_TARGET）；UI 研究建议 30 | 采用 UI 研究的 30（可调 5–200）；调度数学与学习量无关，只影响队列截断 |
-| 3 | 底部 Tab **4 个**（首页/词库/统计/我的），学习页无 Tab | arch 脚手架占位为 5 个（含「学习」） | 采用 UI 研究 §3.2（更接近MaiMemo原版）；需改 `src/app/routes.ts` 的 `TAB_ITEMS`（task-10 执行） |
-| 4 | 评分只有 3 个：认识/模糊/不认识 | MaiMemo有 4 个（+熟知） | 用户需求 + D9/D16；`phase='mastered'` 仅为MaiMemo导入数据保留，UI 无「熟知」按钮 |
+| 3 | 底部 Tab **4 个**（首页/词库/统计/我的），学习页无 Tab | arch 脚手架占位为 5 个（含「学习」） | 采用 UI 研究 §3.2（更接近墨墨原版）；需改 `src/app/routes.ts` 的 `TAB_ITEMS`（task-10 执行） |
+| 4 | 评分只有 3 个：认识/模糊/不认识 | 墨墨有 4 个（+熟知） | 用户需求 + D9/D16；`phase='mastered'` 仅为墨墨导入数据保留，UI 无「熟知」按钮 |
 | 5 | 词难度 `d0` 固定 5，不做 WDR/词频代理 | research 建议用词频代理（可见差异来源，附录 B.3） | D7：先保证可解释/可上线；`difficultyPrior` 钩子留好，v2 再接 |
 | 6 | 当日回炉 gap = 4/8 个词位 | research 推测值（D 级证据） | D10：参数化放 `params.ts`，可 A/B；不动数据格式 |
 | 7 | `encounters` 在**进入注释面**时 +1（每个词每会话一次） | research/UI 说「进入白板面时 +1」 | Lead 授权由 SPEC 定；选「看到释义才算遇到」更符合“遇到”语义，且避免白板面刷词导致 encounters 虚高；已写进 §4.6 |
 | 8 | 不熟悉度展示 `clamp01`，原始 `clicks` 可 > `encounters` | UI 研究 §5.2.2 同 | 一致 |
-| 9 | MaiMemo导入需「Token + 本地代理」，不聚合账号密码 | research 同 | D23/D24 + 协议 5.1.6；Token 过期 7 天需重贴 |
+| 9 | 墨墨导入需「Token + 本地代理」，不聚合账号密码 | research 同 | D23/D24 + 协议 5.1.6；Token 过期 7 天需重贴 |
 | 10 | 内置词库以动态 chunk 打包（不静态进主 bundle） | research 建议 `public/` fetch | 保证离线首启可用（PWA precache 主 bundle 不含词库；词库 chunk 懒加载 + 随后写 Dexie） |
 | 11 | 主题变量：**统一采用 UI 研究的 `--mm-*` tokens**（替换 arch 占位的 `--color-*`） | arch 脚手架当前是 `--color-*` | 避免两套变量并存；task-10 在 `global.css` 用 `--mm-*` 落地，`tailwind.config.js` 的语义色映射同步改（arch 可协助，改前报备） |
 | 12 | 同日非首次评分的日志 `longTermUpdate=false` | research 同 | 统计时只计入首次反馈（§3.10） |
@@ -1697,19 +1697,19 @@ export function importMaimemoRecords(records: unknown[]): Promise<MaimemoImportR
 |---|---|---|---|
 | task-6 dev-algo（core） | ✅ | 本文 §1/§3/§4/§9.2 | 无（类型先落 `types.ts` + `params.ts`，同时给 UI 契约） |
 | task-7 dev-data（存储/导入导出/内置库） | ✅ | 本文 §1/§2/§6/§9.3、§7 | 依赖 task-6 的 `ids/time/types`？→ **类型在 §1.2，dev-data 可先复制/等 core 类型导出**；建议 dev-algo 先 30 分钟内交付 `types.ts`+`ids.ts`+`time.ts`，dev-data 并行写 repo 逻辑，最后联调 |
-| task-8 dev-data（MaiMemo API） | ⏸ 等 task-7 | 本文 §7、§9.3 | 可先写 doc + 映射器纯函数 + mock 测试（接口不必等） |
+| task-8 dev-data（墨墨 API） | ⏸ 等 task-7 | 本文 §7、§9.3 | 可先写 doc + 映射器纯函数 + mock 测试（接口不必等） |
 | task-9 dev-ui A（学习页） | ✅ | 本文 §4/§8.2/§5、03-ui | core session 契约（§4.2）可先按签名 mock；集成时换真实现 |
 | task-10 dev-ui B（其余页 + 外壳） | ✅ | 本文 §8.1/§8.3/§5、03-ui | 同上；先做 PageShell/Settings/TabBar/主题，后接数据 |
 | task-11 QA | ⏸ 等 6/7/8/9/10 | 本文 §10 AC1–AC8 | — |
 | task-12 集成 | ⏸ 等 9/10 | §10 AC8、ARCH.md §7 | — |
 
 **集成顺序建议**：core 类型/ids/time（30 min，dev-algo 先发）→ core 调度/会话 + data 表结构/设置/内置库并行 →
-data 导入导出 + MaiMemo → UI 学习页 + 其余页 → QA。
+data 导入导出 + 墨墨 → UI 学习页 + 其余页 → QA。
 
 ### 12.2 需要 Lead 转达 / 拍板的点（不阻塞开工，按本文默认值先做）
 
 1. **词库版权**：默认商业词表属“个人学习用”的导出词表（D20 已拍板），是否需要在首启/关于页加显式免责声明文案？默认按「关于页 + 词库详情页标注」实现。
-2. **MaiMemo Token 何时要**：验收阶段（D29）由 Lead 向用户一次性索取；开发期全部用 mock，不阻塞。
+2. **墨墨 Token 何时要**：验收阶段（D29）由 Lead 向用户一次性索取；开发期全部用 mock，不阻塞。
 3. **词组数据缺失**：两份内置词库 `phrases=[]`，w-c「显示词组」开关默认开但无内容 → 首版接受“空词组”；若要求必须有词组，需额外数据源（不阻塞）。
 4. **音标缺失**：内置数据无音标；`board.showPhonetic` 默认 true 但无数据时 `Word.phonetic` 为空 → **白板面不显示音标/发音按钮**（隐藏而非占位）。若要补音标，需 ECDICT 63MB 增量导入（D25，后续）。
 5. **每日学习量单位**：按官方=单词数（复习+新学），非分钟；首页可显示「预计约 X 分钟」（3s/9s/6s 成本估算，可选）。

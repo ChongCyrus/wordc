@@ -26,7 +26,7 @@ console.log('mask attr after fill', await page.getByLabel('AI API Key').getAttri
 await page.getByRole('button',{name:'保存 Key',exact:true}).click()
 await page.waitForTimeout(2500)
 console.log('after save:', (await aiText()).slice(0,800))
-const db=await page.evaluate(async()=>{const open=()=>new Promise((res,rej)=>{const r=indexedDB.open('wordc');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});const d=await open();return await new Promise(res=>{const r=d.transaction('settings','readonly').objectStore('settings').getAll();r.onsuccess=()=>res(r.result.filter(x=>String(x.key).startsWith('ai.')));r.onerror=()=>res([])})})
+const db=await page.evaluate(async()=>{const open=()=>new Promise((res,rej)=>{const r=indexedDB.open('momo-reword');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});const d=await open();return await new Promise(res=>{const r=d.transaction('settings','readonly').objectStore('settings').getAll();r.onsuccess=()=>res(r.result.filter(x=>String(x.key).startsWith('ai.')));r.onerror=()=>res([])})})
 console.log('db ai rows:', JSON.stringify(db).replace(/"value":"sk-[^"]+"/g,'"value":"sk-***REDACTED***"').slice(0,1500))
 await page.screenshot({path:join(OUT,'probe2-after-save.png')})
 await page.reload({waitUntil:'domcontentloaded'}); await page.getByText('AI 扩充（可选）').first().waitFor({state:'visible',timeout:30000}); await page.waitForTimeout(2000)

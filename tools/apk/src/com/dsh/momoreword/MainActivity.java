@@ -112,7 +112,7 @@ public class MainActivity extends Activity {
     private static final int AI_TIMEOUT_MS = 60000;
     private static final int AI_MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
 
-    /** MomoApi（MaiMemo API 原生直连）后台线程池与在途请求表 */
+    /** MomoApi（墨墨 API 原生直连）后台线程池与在途请求表 */
     private final ExecutorService apiExecutor = Executors.newCachedThreadPool();
     private final ConcurrentHashMap<String, Future<?>> apiFutures = new ConcurrentHashMap<String, Future<?>>();
     private final ConcurrentHashMap<String, HttpURLConnection> apiConnections =
@@ -147,7 +147,7 @@ public class MainActivity extends Activity {
         FileBridge fileBridge = new FileBridge();
         webView.addJavascriptInterface(fileBridge, "MomoBridge");
         fileBridge.runStartupSelfTestOnce();
-        // MaiMemo API 原生直连桥（CORS 绕行；白名单只允许 open.maimemo.com）
+        // 墨墨 API 原生直连桥（CORS 绕行；白名单只允许 open.maimemo.com）
         webView.addJavascriptInterface(new MomoApiBridge(), "MomoApi");
         // AI 生成内容原生直连桥（独立 allowlist，默认只允许 api.deepseek.com；自定义 host 需原生确认）
         webView.addJavascriptInterface(new AiApiBridge(), "AiApi");
@@ -265,6 +265,25 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String isNativeApp() {
             return "momo-apk";
+        }
+
+        /**
+         * 2026-12-08：根级页面（首页）按返回键时，由 JS 显式请求退出应用。
+         *
+         * 为什么不能让 JS 返回 false 交给 fallbackBack()：
+         * fallbackBack() 会先 webView.goBack()，而我们用的是 SPA 自己的路由层级，
+         * 浏览历史里可能残留深层页面 → 表现为「返回到时间上的上一页」。
+         * 因此根级时由 JS 明确要求退出。
+         */
+        @JavascriptInterface
+        public String exitApp() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    finish();
+                }
+            });
+            return "ok";
         }
 
         @JavascriptInterface
@@ -1246,7 +1265,7 @@ public class MainActivity extends Activity {
     }
 
     // =====================================================================
-    // MaiMemo API 原生直连桥（task-37）
+    // 墨墨 API 原生直连桥（task-37）
     //
     // WebView 内 fetch 会被 open.maimemo.com 的 CORS 拦截（响应无 ACAO 头），
     // 因此由原生层代发 HTTP：JS 调 window.MomoApi.request(requestId, method, url,

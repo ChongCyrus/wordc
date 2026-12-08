@@ -9,7 +9,7 @@ await mkdir(OUT, { recursive: true })
 const { page, close } = await launch(); const errors = watchErrors(page)
 if (FIXTURE) await page.route('**/packs/**', (r) => r.abort())
 const dbSnap = () => page.evaluate(async () => {
-  const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+  const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
   const id = await new Promise((res) => { const r = db.transaction('meta', 'readonly').objectStore('meta').get('plan.activeId'); r.onsuccess = () => res(r.result?.value) })
   const plan = await new Promise((res) => { const r = db.transaction('plans', 'readonly').objectStore('plans').get(id); r.onsuccess = () => res(r.result) })
   const st = await new Promise((res) => { const r = db.transaction('states', 'readonly').objectStore('states').get('kaoyan-2027-dagang:technical'); r.onsuccess = () => res(r.result) })
@@ -61,7 +61,7 @@ try {
   await page.getByRole('dialog').getByRole('button', { name: '关闭', exact: true }).last().click().catch(async () => { await page.getByRole('button', { name: '关闭', exact: true }).last().click() }); await page.waitForTimeout(500)
   // rate-only：取已有 state 的词（无 state 会创建，不适用）
   const existing = await page.evaluate(async () => {
-    const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+    const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
     const states = await new Promise((res) => { const r = db.transaction('states', 'readonly').objectStore('states').getAll(); r.onsuccess = () => res(r.result) })
     return states.find((s) => s.dueAt != null) ?? states[0] ?? null
   })
@@ -69,7 +69,7 @@ try {
   assert(existing, 'fixture 应有 state 词')
   const wid = existing.wordId
   const snap = () => page.evaluate(async (wordId) => {
-    const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+    const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
     const id = await new Promise((res) => { const r = db.transaction('meta', 'readonly').objectStore('meta').get('plan.activeId'); r.onsuccess = () => res(r.result?.value) })
     const plan = await new Promise((res) => { const r = db.transaction('plans', 'readonly').objectStore('plans').get(id); r.onsuccess = () => res(r.result) })
     const st = await new Promise((res) => { const r = db.transaction('states', 'readonly').objectStore('states').get(wordId); r.onsuccess = () => res(r.result) })

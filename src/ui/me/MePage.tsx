@@ -2147,6 +2147,18 @@ export default function MePage() {
           chevron
           onClick={() => setBatchOpen(true)}
         />
+        {/*
+          2026-12-08 用户报障：「AI 生成任务」入口此前只存在于本文件下方
+          被 `{false ? ...}` 包住的死代码块里，等于全站无入口，
+          但「统一生成」页面仍提示「我的 → AI 生成任务」去续跑。
+          现补一个真正可达的入口到主页面。
+        */}
+        <SettingRow
+          label="AI 生成任务"
+          hint="查看 / 续跑 / 暂停 / 重命名 / 删除批量生成任务（不常考·例句·助记·引申图等）"
+          chevron
+          onClick={() => navigate('/me/jobs')}
+        />
       </div>
 
       <Dialog

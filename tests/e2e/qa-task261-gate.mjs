@@ -51,10 +51,10 @@ try {
   assert(editVisible, `编辑应打开词库原表单：${page.url()}`)
   // 删除单词
   await page.goto(`${BASE}#/decks/kaoyan-2027-dagang/words/kaoyan-2027-dagang:denounce`, { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(800)
-  const countBefore = await page.evaluate(async () => { const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) }); return await new Promise((res) => { const r = db.transaction('words', 'readonly').objectStore('words').get('kaoyan-2027-dagang:denounce'); r.onsuccess = () => res(!!r.result) }) })
+  const countBefore = await page.evaluate(async () => { const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) }); return await new Promise((res) => { const r = db.transaction('words', 'readonly').objectStore('words').get('kaoyan-2027-dagang:denounce'); r.onsuccess = () => res(!!r.result) }) })
   await page.getByRole('button', { name: '删除', exact: true }).click()
   await page.waitForFunction(() => /已删除单词|删除失败/.test(document.body.innerText), null, { timeout: 10_000 })
-  const countAfter = await page.evaluate(async () => { const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) }); return await new Promise((res) => { const r = db.transaction('words', 'readonly').objectStore('words').get('kaoyan-2027-dagang:denounce'); r.onsuccess = () => res(!!r.result) }) })
+  const countAfter = await page.evaluate(async () => { const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) }); return await new Promise((res) => { const r = db.transaction('words', 'readonly').objectStore('words').get('kaoyan-2027-dagang:denounce'); r.onsuccess = () => res(!!r.result) }) })
   record('deleteWord', { countBefore, countAfter, toast: (await page.locator('body').innerText()).match(/已删除单词|删除失败[^\\n]*/)?.[0] ?? '' })
   assert(countBefore && !countAfter && /已删除单词/.test(await page.locator('body').innerText()), '删除应成功移出词库')
   // 排行/单元工具条

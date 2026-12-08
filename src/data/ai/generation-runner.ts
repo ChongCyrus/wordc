@@ -22,6 +22,18 @@ export interface RunGenerationJobOptions {
   batchSize?: number
   concurrency?: number
   deps?: { provider?: LlmProvider; fetchImpl?: typeof fetch; signal?: AbortSignal }
+  /**
+   * 2026-12-08：是否生成即写库。
+   * 默认 false（两阶段：先生成，用户在任务详情页筛选后应用）。
+   * true 时保持旧行为，仅建议给「不想逐条核对」的场景。
+   */
+  autoApply?: boolean
+  /**
+   * 2026-12-08 用户要求：失败项**在原任务内重试**，不新建任务。
+   * 传入失败目标的 targetKey 列表时，本次只跑这些目标（忽略 cursor 推进）；
+   * 不传 = 正常按 cursor 续跑。
+   */
+  retryTargetKeys?: readonly string[]
 }
 
 export interface RunGenerationJobResult {
@@ -125,7 +137,16 @@ export async function runGenerationJob(opts: RunGenerationJobOptions): Promise<R
   if (!job) throw new Error(`生成任务不存在：${opts.jobId}`)
   const targets = job.targets ?? []
   const initialCursor = Math.max(0, Math.min(job.cursor, targets.length))
-  const remaining = targets.slice(initialCursor)
+  /*
+   * 2026-12-08：失败重试走「原任务内重跑子集」，
+   * 不再复制新任务（用户明确要求：不想多出一个任务）。
+   */
+  const retryOnly = opts.retryTargetKeys && opts.retryTargetKeys.length > 0
+    ? new Set(opts.retryTargetKeys)
+    : null
+  const remaining = retryOnly
+    ? targets.filter((t) => retryOnly.has(targetKeyOf(t.kind ?? job.kind, t)))
+    : targets.slice(initialCursor)
   const configKinds = Array.isArray(job.config?.kinds) ? (job.config.kinds as string[]) : []
   const order: string[] = [...new Set([...configKinds, ...remaining.map((target) => target.kind ?? job.kind)])]
   const batchSize = Math.max(1, Math.min(50, Math.floor(opts.batchSize ?? job.batchSize ?? job.config?.batchSize as number ?? 5)))
@@ -204,14 +225,29 @@ export async function runGenerationJob(opts: RunGenerationJobOptions): Promise<R
             await appendGenerationJobFailed(job.id, { wordId: item.wordId, message: item.error, code: kind })
           } else if (!seen.has(targetKey)) {
             seen.add(targetKey)
-            // 0.23.0：标记类（nc）生成即写回；写失败记为失败但不影响其它条目
-            if (adapter.applyItem) {
+            /*
+             * 2026-12-08 用户需求：改为「两阶段」——生成只产结果，应用由用户在任务详情页触发。
+             * 原因：批量 AI 结果质量参差（实测失败 10/50），直接写库会连错标一起写进去。
+             * 因此这里**默认不调用 applyItem**，只把 payload 存进结果，等用户筛选后应用。
+             * 例外：autoApply=true 时保持旧行为（立即写回），供不想逐条看的场景使用。
+             */
+            let appliedInfo: { applied?: boolean; appliedAt?: number; appliedAdded?: number } = {}
+            /*
+             * 2026-12-08：默认行为按适配器声明决定，而不是一律两阶段。
+             * nc 自 0.23.0 起就是「生成即写回」，属既有契约（有回归测试），
+             * 不能在引入两阶段时被悄悄改掉；rare-meanings 才需要先看后应用。
+             * opts.autoApply 显式传值时优先（true/false 都能覆盖默认）。
+             */
+            const shouldAutoApply =
+              opts.autoApply !== undefined ? opts.autoApply : adapter.autoApplyByDefault === true
+            if (shouldAutoApply && adapter.applyItem) {
               try {
                 await adapter.applyItem(sources.find((entry) => entry.targetKey === targetKey) ?? {
                   wordId: item.wordId,
                   headword: target?.headword ?? item.wordId,
                   targetKey,
                 }, item.payload)
+                appliedInfo = { applied: true, appliedAt: Date.now() }
               } catch (error) {
                 await appendGenerationJobFailed(job.id, {
                   wordId: item.wordId,
@@ -224,7 +260,16 @@ export async function runGenerationJob(opts: RunGenerationJobOptions): Promise<R
               wordId: item.wordId,
               headword: target?.headword,
               kind,
-              result: { wordId: item.wordId, headword: target?.headword, kind, at: Date.now(), targetKey },
+              result: {
+                wordId: item.wordId,
+                headword: target?.headword,
+                kind,
+                at: Date.now(),
+                targetKey,
+                // 保存生成内容本体：任务详情页要展示，应用时要按它写库
+                payload: item.payload,
+                ...appliedInfo,
+              },
             })
           }
         }

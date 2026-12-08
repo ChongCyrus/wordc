@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, Outlet, useLocation } from 'react-router-dom'
+import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { bootstrapM2ReadCache, cleanupOldPlans, ensureBuiltinDecks, ensureDefaultContentPacks, ensureDefaultGeneratedData, resumeIncompletePacks,
   seedContentFromAsset,
   readContentCounts,
@@ -9,6 +9,8 @@ import { bootstrapM2ReadCache, cleanupOldPlans, ensureBuiltinDecks, ensureDefaul
 // 0.19 H-3：内容 cache 自愈入口直接取自模块，避免改 data/index.ts（并行任务在同文件加导出）
 import { healContentIdbCacheIfNeeded } from '../../data/content-cache-rebuild'
 import { TAB_ITEMS, tabForPath } from '../routes'
+import { registerNativeBack } from '../../ui/study/lib/native-back'
+import { goToDesignParent } from '../design-back'
 import { useToast } from '../toast'
 import { createAutoBackupBridge, ensurePersistentStorage, restoreProgressCheckpointIfEmpty } from '../utils/auto-backup-service'
 import { createContentBackupStorage } from '../utils/content-backup-storage'
@@ -47,6 +49,46 @@ function TabIcon({ icon }: { icon: NavIcon }) {
  */
 export function AppShell() {
   const { pathname } = useLocation()
+  const navigate = useNavigate()
+  /*
+   * 2026-12-08 用户报障：手机硬件返回键在多数页面会直接跳回「我的」首页，
+   * 而不是回到进入前的页面。
+   *
+   * 根因：原生侧 MainActivity 的 handleBack 会调用 window.__mmHandleBack()，
+   * 只有 StudyPage / DerivationPanel 注册了该 handler；其余页面没注册 →
+   * 原生 fallbackBack() → webView.canGoBack() ? goBack() : super.onBackPressed()。
+   * 而 HashRouter 下 navigate() 产生的历史与 WebView 的 canGoBack 不同步，
+   * 于是表现为「直接回到我的」。
+   *
+   * 修复：在全局布局里统一注册 handler（细节见下方 parentPathOf 处注释）。
+   * 更具体的页面（如学习页弹层）会覆盖此 handler，因为 registerNativeBack 是栈式。
+   */
+  // 2026-12-08：记住每个 tab 下最后停留的路径（供底部 tab 点击时恢复）
+  useEffect(() => {
+    const owner = tabForPath(pathname)
+    if (!owner) return
+    // 只在「不是该 tab 首屏」时才记，避免首屏覆盖掉更深的位置
+    if (pathname === owner.path) return
+    try {
+      window.sessionStorage.setItem(`momo:tabLast:${owner.path}`, pathname)
+    } catch {
+      /* ignore */
+    }
+  }, [pathname])
+
+  useEffect(() => {
+    /*
+     * 2026-12-08 用户澄清：应回到**设计上的父页面**，不是「时间上的上一页」。
+     * 所以不再用 navigate(-1)（依赖 history 栈，会被 tab 切换/直接打开链接打乱），
+     * 改由 design-back 按路由层级推导父级，显式跳转。
+     * 返回 null = 已是根级（首页/各 tab 首屏）→ 交还系统（退出应用）。
+     */
+    const unregister = registerNativeBack(() => {
+      // 统一走设计层级（与页内返回按钮、其它页面共用同一实现）
+      return goToDesignParent(pathname, (to, opts) => navigate(to, opts))
+    })
+    return unregister
+  }, [pathname, navigate])
   const toast = useToast()
   const isImmersive = pathname === '/study'
   const [contentRestoreInterrupted, setContentRestoreInterrupted] = useState(false)
@@ -536,10 +578,28 @@ export function TabBar({ pathname }: { pathname: string }) {
     <nav className="tabbar" aria-label="主导航">
       {TAB_ITEMS.map((item) => {
         const isActive = active?.path === item.path
+        /*
+         * 2026-12-08 用户报障：在高级筛选页切到「我的」再点「词库」，
+         * 会回到 /decks 初始页而不是筛选页。
+         * 原因：tab 链接硬编码 to={item.path}，直接跳一级页，丢失当前位置。
+         *
+         * 修复：记住每个 tab 下最后停留的路径（sessionStorage），
+         * 点 tab 时若该 tab 下曾有更深路径则回到它。
+         * 只记「归属该 tab」的路径，避免跨 tab 串味。
+         */
+        const remembered = (() => {
+          try {
+            const raw = window.sessionStorage.getItem(`momo:tabLast:${item.path}`)
+            if (!raw) return undefined
+            return tabForPath(raw)?.path === item.path ? raw : undefined
+          } catch {
+            return undefined
+          }
+        })()
         return (
           <Link
             key={item.path}
-            to={item.path}
+            to={remembered ?? item.path}
             className={`tabbar-item${isActive ? ' is-active' : ''}`}
             aria-current={isActive ? 'page' : undefined}
           >

@@ -98,7 +98,7 @@ function buildMock(user) {
 }
 
 const dbState = () => page.evaluate(async () => {
-  const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+  const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
   const get = (s) => new Promise((res) => { const r = db.transaction(s, 'readonly').objectStore(s).getAll(); r.onsuccess = () => res(r.result); r.onerror = () => res([]) })
   const [packs, items] = await Promise.all([get('packs'), get('packItems')])
   return packs.map((p) => ({ id: p.id, name: p.name, kind: p.kind, status: p.status, source: p.source, draft: !!p.draft, items: items.filter((i) => i.packId === p.id).length, applied: items.filter((i) => i.packId === p.id && i.status === 'applied').length }))
@@ -127,7 +127,7 @@ const setKinds = async (gen, wanted) => {
   }
 }
 const clearDrafts = () => page.evaluate(async () => {
-  const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+  const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
   const packs = await new Promise((res) => { const r = db.transaction('packs', 'readonly').objectStore('packs').getAll(); r.onsuccess = () => res(r.result) })
   const ids = packs.filter((p) => p.draft).map((p) => p.id)
   if (!ids.length) return 0
@@ -198,7 +198,7 @@ await page.getByLabel('单次运行费用上限').fill('1')
 await page.keyboard.press('Tab')
 await sleep(600)
 raw.settings = await page.evaluate(async () => {
-  const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+  const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
   const rows = await new Promise((res) => { const r = db.transaction('settings', 'readonly').objectStore('settings').getAll(); r.onsuccess = () => res(r.result) })
   const m = Object.fromEntries(rows.map((r) => [r.key, r.value]))
   return { enabled: m['ai.enabled'], provider: m['ai.provider'], keyStorage: m['ai.keyStorage'], hasKey: !!m['ai.apiKey'], maxCost: m['ai.maxCostPerRun'] }

@@ -296,7 +296,7 @@ describe('core/schedule · 间隔/到期日边界', () => {
     const res = scheduleNext(prev, 'familiar', NOW)
     expect(JSON.stringify(prev)).toBe(snapshot)
     expect(res.state).not.toBe(prev)
-    // 同一输入两次调用结果一致（确定性）
+    // 同一输入两次调用结果完全一致（确定性）
     const res2 = scheduleNext(prev, 'familiar', NOW)
     expect(res2.state).toEqual(res.state)
   })

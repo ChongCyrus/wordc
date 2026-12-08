@@ -42,7 +42,7 @@ async function patchWords(page) {
   await page.evaluate(async ({ deckId, demo }) => {
     const open = () =>
       new Promise((resolve, reject) => {
-        const req = indexedDB.open('wordc')
+        const req = indexedDB.open('momo-reword')
         req.onsuccess = () => resolve(req.result)
         req.onerror = () => reject(req.error)
       })

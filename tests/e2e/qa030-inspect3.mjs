@@ -8,7 +8,7 @@ const page = ctx.pages()[0] ?? await ctx.newPage()
 await page.goto('http://127.0.0.1:4173/', { waitUntil: 'domcontentloaded' })
 await new Promise((r) => setTimeout(r, 3000))
 const data = await page.evaluate(async () => {
-  const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+  const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
   const w = await new Promise((res) => { const r = db.transaction('words', 'readonly').objectStore('words').get('kaoyan-2027-dagang:address'); r.onsuccess = () => res(r.result) })
   return (w.meanings ?? []).map((m, i) => ({ c: i + 1, id: m.meaningId, cn: m.cn, ex: (m.examples ?? []).map((e) => e.en), ph: (m.phrases ?? []).map((e) => e.en), mn: (m.mnemonics ?? []).map((e) => e.text) }))
 })

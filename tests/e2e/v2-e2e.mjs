@@ -101,7 +101,7 @@ async function waitSeededHome(page, timeout = 90_000) {
       if (!(hasKpi && hasHomeCta && /待复习/.test(text) && /待新学/.test(text))) return false
       try {
         const db = await new Promise((resolve, reject) => {
-          const req = indexedDB.open('wordc')
+          const req = indexedDB.open('momo-reword')
           req.onsuccess = () => resolve(req.result)
           req.onerror = () => reject(req.error)
         })
@@ -134,7 +134,7 @@ async function waitDefaultPacksSeeded(page, timeout = 120_000) {
       .evaluate(async () => {
         try {
           const db = await new Promise((resolve, reject) => {
-            const req = indexedDB.open('wordc')
+            const req = indexedDB.open('momo-reword')
             req.onsuccess = () => resolve(req.result)
             req.onerror = () => reject(req.error)
           })
@@ -161,7 +161,7 @@ async function resolveDeckId(page) {
   return page.evaluate(async () => {
     const open = () =>
       new Promise((resolve, reject) => {
-        const r = indexedDB.open('wordc')
+        const r = indexedDB.open('momo-reword')
         r.onsuccess = () => resolve(r.result)
         r.onerror = () => reject(r.error)
       })
@@ -284,7 +284,7 @@ async function waitSetting(page, key, expected, timeout = 15_000) {
 
 async function getSetting(page, key) {
   return page.evaluate(async (k) => {
-    const req = indexedDB.open('wordc')
+    const req = indexedDB.open('momo-reword')
     const db = await new Promise((resolve, reject) => {
       req.onsuccess = () => resolve(req.result)
       req.onerror = () => reject(req.error)
@@ -304,7 +304,7 @@ async function getSetting(page, key) {
 async function putSetting(page, key, value) {
   return page.evaluate(
     async ({ key, value }) => {
-      const req = indexedDB.open('wordc')
+      const req = indexedDB.open('momo-reword')
       const db = await new Promise((resolve, reject) => {
         req.onsuccess = () => resolve(req.result)
         req.onerror = () => reject(req.error)
@@ -329,7 +329,7 @@ async function injectDueStates(page, count) {
       const DAY = 86_400_000
       const open = () =>
         new Promise((resolve, reject) => {
-          const req = indexedDB.open('wordc')
+          const req = indexedDB.open('momo-reword')
           req.onsuccess = () => resolve(req.result)
           req.onerror = () => reject(req.error)
         })
@@ -538,7 +538,7 @@ async function scenarioS3(browser) {
     out.revertLogs = await page.evaluate(async (word) => {
       const open = () =>
         new Promise((resolve) => {
-          const req = indexedDB.open('wordc')
+          const req = indexedDB.open('momo-reword')
           req.onsuccess = () => resolve(req.result)
         })
       const db = await open()
@@ -785,7 +785,7 @@ async function injectPlanForWord(page, count, options = {}) {
     async ({ n, deck, options }) => {
       const open = () =>
         new Promise((resolve, reject) => {
-          const r = indexedDB.open('wordc')
+          const r = indexedDB.open('momo-reword')
           r.onsuccess = () => resolve(r.result)
           r.onerror = () => reject(r.error)
         })
@@ -861,7 +861,7 @@ async function pickPhraseWord(page) {
   return page.evaluate(async (deck) => {
     const open = () =>
       new Promise((resolve, reject) => {
-        const req = indexedDB.open('wordc')
+        const req = indexedDB.open('momo-reword')
         req.onsuccess = () => resolve(req.result)
         req.onerror = () => reject(req.error)
       })
@@ -1060,7 +1060,7 @@ async function scenarioS11_maimemoPwa(browser) {
     const spellings = await page.evaluate(async (deck) => {
       const open = () =>
         new Promise((resolve, reject) => {
-          const req = indexedDB.open('wordc')
+          const req = indexedDB.open('momo-reword')
           req.onsuccess = () => resolve(req.result)
           req.onerror = () => reject(req.error)
         })
@@ -1177,7 +1177,7 @@ async function scenarioS11_maimemoPwa(browser) {
     out.fileImportToast = (await homeText(page)).slice(0, 300)
     const statesCount = await page.evaluate(async () => {
       const open = () => new Promise((resolve, reject) => {
-        const req = indexedDB.open('wordc')
+        const req = indexedDB.open('momo-reword')
         req.onsuccess = () => resolve(req.result)
         req.onerror = () => reject(req.error)
       })
@@ -1501,7 +1501,7 @@ async function readPlanWordIds(page) {
   return page.evaluate(async (deck) => {
     const open = () =>
       new Promise((resolve, reject) => {
-        const req = indexedDB.open('wordc')
+        const req = indexedDB.open('momo-reword')
         req.onsuccess = () => resolve(req.result)
         req.onerror = () => reject(req.error)
       })
@@ -1705,7 +1705,7 @@ async function scenarioS16_todayBreakdown(browser) {
       out.extra = await page.evaluate(async () => {
         const open = () =>
           new Promise((resolve, reject) => {
-            const req = indexedDB.open('wordc')
+            const req = indexedDB.open('momo-reword')
             req.onsuccess = () => resolve(req.result)
             req.onerror = () => reject(req.error)
           })
@@ -1738,7 +1738,7 @@ async function scenarioS16_todayBreakdown(browser) {
       out.planAfterInject = await page.evaluate(async (word) => {
         const open = () =>
           new Promise((resolve, reject) => {
-            const req = indexedDB.open('wordc')
+            const req = indexedDB.open('momo-reword')
             req.onsuccess = () => resolve(req.result)
             req.onerror = () => reject(req.error)
           })
@@ -1859,7 +1859,7 @@ async function scenarioS17_dailyReviewCap(browser) {
     const planAfterSameDay = await page.evaluate(async () => {
       const open = () =>
         new Promise((resolve, reject) => {
-          const req = indexedDB.open('wordc')
+          const req = indexedDB.open('momo-reword')
           req.onsuccess = () => resolve(req.result)
           req.onerror = () => reject(req.error)
         })
@@ -2204,7 +2204,7 @@ async function scenarioS18_ai(browser) {
     for (let i = 0; i < 30; i += 1) {
       out.rejectRows = await page.evaluate(async () => {
         const open = () => new Promise((resolve, reject) => {
-          const req = indexedDB.open('wordc')
+          const req = indexedDB.open('momo-reword')
           req.onsuccess = () => resolve(req.result)
           req.onerror = () => reject(req.error)
         })
@@ -2240,7 +2240,7 @@ async function scenarioS18_ai(browser) {
       // 数据层校验：保存是否真的落库（UI 刷新问题单独报告给 dev-ui）
       out.afterSaveData = await page.evaluate(async (headword) => {
         const open = () => new Promise((resolve, reject) => {
-          const req = indexedDB.open('wordc')
+          const req = indexedDB.open('momo-reword')
           req.onsuccess = () => resolve(req.result)
           req.onerror = () => reject(req.error)
         })
@@ -2619,7 +2619,7 @@ async function scenarioS20_aiSemanticsScopes(browser) {
     await waitSeededHome(page)
     await page.evaluate(async () => {
       const open = () => new Promise((resolve, reject) => {
-        const req = indexedDB.open('wordc')
+        const req = indexedDB.open('momo-reword')
         req.onsuccess = () => resolve(req.result)
         req.onerror = () => reject(req.error)
       })
@@ -2732,7 +2732,7 @@ async function scenarioS20_aiSemanticsScopes(browser) {
       // 0.3.8 内置 pack seed 已覆盖所有 deck：无待生成目标属预期；生成分支在无 seed 构建已验证
       const seedInfo = await page.evaluate(async () => {
         const open = () => new Promise((resolve, reject) => {
-          const req = indexedDB.open('wordc')
+          const req = indexedDB.open('momo-reword')
           req.onsuccess = () => resolve(req.result)
           req.onerror = () => reject(req.error)
         })
@@ -2811,7 +2811,7 @@ async function scenarioS20_aiSemanticsScopes(browser) {
     // 有 seed 时只验证范围/选库/自定义选词 UI，避免把 seed 异步写入当作 flake。
     const seeded = await page.evaluate(async () => {
       const open = () => new Promise((resolve, reject) => {
-        const req = indexedDB.open('wordc')
+        const req = indexedDB.open('momo-reword')
         req.onsuccess = () => resolve(req.result)
         req.onerror = () => reject(req.error)
       })
@@ -3054,7 +3054,7 @@ async function scenarioS21_contentPackManager(browser) {
     const rowsBeforeDelete = await packRows().count()
     const embraceExamples = async () => page.evaluate(async () => {
       const open = () => new Promise((resolve, reject) => {
-        const req = indexedDB.open('wordc')
+        const req = indexedDB.open('momo-reword')
         req.onsuccess = () => resolve(req.result)
         req.onerror = () => reject(req.error)
       })
@@ -3135,7 +3135,7 @@ async function scenarioS22_seedCore(browser) {
     out.seedReady = await waitDefaultPacksSeeded(page, 300_000)
     out.seedState = await page.evaluate(async () => {
       const open = () => new Promise((resolve, reject) => {
-        const req = indexedDB.open('wordc')
+        const req = indexedDB.open('momo-reword')
         req.onsuccess = () => resolve(req.result)
         req.onerror = () => reject(req.error)
       })

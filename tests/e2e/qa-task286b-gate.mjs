@@ -35,7 +35,7 @@ try {
   // familiar gap：6词计划，第一词认识→下一词不同且不是 a
   await page.goto(BASE, { waitUntil: 'domcontentloaded' }); await waitHome(page, 90_000); await page.waitForTimeout(500)
   await page.evaluate(async () => {
-    const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+    const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
     const words = await new Promise((res) => { const r = db.transaction('words', 'readonly').objectStore('words').getAll(); r.onsuccess = () => res(r.result) })
     const ids = words.filter((w) => w.deckId === 'kaoyan-2027-dagang' && w.headword.length > 2).slice(0, 6).map((w) => w.id)
     const activeId = await new Promise((res) => { const r = db.transaction('meta', 'readonly').objectStore('meta').get('plan.activeId'); r.onsuccess = () => res(r.result?.value) })

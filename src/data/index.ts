@@ -1,5 +1,5 @@
 /**
- * data 层出口（SPEC §9.3）：持久化 + 词库管理 + 导入导出 + 统计 + MaiMemo导入。
+ * data 层出口（SPEC §9.3）：持久化 + 词库管理 + 导入导出 + 统计 + 墨墨导入。
  *
  * 分层约束（D27）：
  * - **只有 src/data 可以碰 IndexedDB / fetch 外部数据**；
@@ -502,7 +502,7 @@ export {
 export type {
   ChecksumAlgo, ChecksumResult } from './checksum'
 
-// ============ MaiMemo导入通道（task-8，SPEC §7） ============
+// ============ 墨墨导入通道（task-8，SPEC §7） ============
 export {
   importMaimemoProgress,
   importMaimemoRecords,

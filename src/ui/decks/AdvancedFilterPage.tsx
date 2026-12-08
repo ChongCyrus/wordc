@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   deleteFilterSet,
@@ -454,6 +454,13 @@ export default function AdvancedFilterPage() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const stashKey = `momo:filterPageStash:${deckId}`
+  /*
+   * 2026-12-08 用户报障：在高级筛选页切到「我的」再切回「词库」，
+   * 页面直接回到初始态（条件/已选/批次全丢）。
+   * 原因：既有 stash 只在点「AI 生成/选择」时写，且恢复依赖 URL 的 ?restore=1。
+   * 现在额外维护一个「自动草稿」，条件变化即写，进页面自动恢复（不依赖 URL）。
+   */
+  const draftKey = `momo:filterPageDraft:${deckId}`
   const toast = useToast()
   const [filter, setFilter] = useState<AdvancedFilter>(EMPTY_FILTER)
   const [groupBy, setGroupBy] = useState<'chapter' | 'learned' | 'rare' | 'etymology'>('chapter')
@@ -542,6 +549,54 @@ export default function AdvancedFilterPage() {
       }
     }
   }, [deckId, searchParams, stashKey])
+
+  // 2026-12-08：条件/已选/批次变化即写自动草稿（切导航后能恢复）
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(
+        draftKey,
+        JSON.stringify({ filter, sort, direction, groupBy, selected, batchSize, batches, resultTotal: result?.total ?? 0, at: Date.now() }),
+      )
+    } catch {
+      /* ignore quota */
+    }
+  }, [draftKey, filter, sort, direction, groupBy, selected, batchSize, batches, result?.total])
+
+  // 2026-12-08：首次进入（无 ?restore）时，若存在草稿则静默恢复
+  const draftRestoredRef = useRef(false)
+  useEffect(() => {
+    if (draftRestoredRef.current) return
+    draftRestoredRef.current = true
+    if (searchParams.get('restore') === '1') return // 走既有恢复逻辑
+    let raw: string | null = null
+    try {
+      raw = window.sessionStorage.getItem(draftKey)
+    } catch {
+      return
+    }
+    if (!raw) return
+    try {
+      const d = JSON.parse(raw) as {
+        filter?: AdvancedFilter
+        sort?: 'order' | 'alpha' | 'familiarity' | 'due' | 'chapter'
+        direction?: 'asc' | 'desc'
+        groupBy?: 'chapter' | 'learned' | 'rare' | 'etymology'
+        selected?: string[]
+        batchSize?: number
+        batches?: string[][]
+      }
+      if (!d || typeof d !== 'object') return
+      if (d.filter) setFilter(d.filter)
+      if (d.sort) setSort(d.sort)
+      if (d.direction) setDirection(d.direction)
+      if (d.groupBy) setGroupBy(d.groupBy)
+      if (Array.isArray(d.selected) && d.selected.length > 0) setSelected(d.selected)
+      if (typeof d.batchSize === 'number') setBatchSize(d.batchSize)
+      if (Array.isArray(d.batches)) setBatches(d.batches.map((b) => [...b]))
+    } catch {
+      /* ignore bad draft */
+    }
+  }, [draftKey, searchParams])
 
   useEffect(() => {
     void listSavedFilterSets().then(setSets).catch(() => undefined)

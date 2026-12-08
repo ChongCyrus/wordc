@@ -288,7 +288,7 @@ async function s1(browser) {
     // 清空草稿并重载，避免取消草稿阻塞长文本用例
     await page.evaluate(async () => {
       const db = await new Promise((resolve, reject) => {
-        const q = indexedDB.open('wordc')
+        const q = indexedDB.open('momo-reword')
         q.onsuccess = () => resolve(q.result)
         q.onerror = () => reject(q.error)
       })

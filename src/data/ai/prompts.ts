@@ -68,7 +68,7 @@ export function buildSystemPrompt(): string {
     `4) ${promptSlot('basic', 'mnemonicRule')}`,
     `5) ${promptSlot('basic', 'forbidRule')}`,
     '6) 每个目标最多 limit 条；无合适内容则输出空数组；',
-    '7) headword 必须与输入 target 的 headword 一致（大小写可不同）；不得输出输入之外的词。',
+    '7) headword 必须与输入 target 的 headword 完全一致（大小写可不同）；不得输出输入之外的词。',
     'JSON schema:',
     PACK_ITEMS_JSON_SCHEMA,
   ].join('\n')

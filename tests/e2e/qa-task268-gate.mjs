@@ -12,7 +12,7 @@ try {
   await page.goto(BASE, { waitUntil: 'domcontentloaded', timeout: 90_000 })
   if (FIXTURE) await maybeLoadFixture(page)
   await page.waitForTimeout(8000)
-  const seeded = await page.evaluate(async () => { const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) }); return await new Promise((res) => { const r = db.transaction('meta', 'readonly').objectStore('meta').get('generated.defaultSeeded'); r.onsuccess = () => res(r.result?.value ?? null) }) })
+  const seeded = await page.evaluate(async () => { const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) }); return await new Promise((res) => { const r = db.transaction('meta', 'readonly').objectStore('meta').get('generated.defaultSeeded'); r.onsuccess = () => res(r.result?.value ?? null) }) })
   record('generatedSeed', seeded)
   // 单元点词 -> 详情
   await page.goto(`${BASE}#/decks/kaoyan-2027-dagang/units`, { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(1000)

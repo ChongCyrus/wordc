@@ -25,7 +25,7 @@ await page.route('**/chat/completions', async (route) => {
   await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ choices: [{ message: { content } }], usage: { prompt_tokens: 10, completion_tokens: 10 } }) })
 })
 const setAi = () => page.evaluate(async () => {
-  const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+  const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
   const rows = [['ai.enabled', true], ['ai.provider', 'openai-compatible'], ['ai.baseUrl', 'https://api.deepseek.com'], ['ai.model', 'deepseek-chat'], ['ai.apiKey', 'sk-TEST'], ['ai.keyStorage', 'persistent'], ['ai.jsonMode', true]]
   await new Promise((res, rej) => { const tx = db.transaction('settings', 'readwrite'); for (const [key, value] of rows) tx.objectStore('settings').put({ key, value, updatedAt: Date.now() }); tx.oncomplete = res; tx.onerror = () => rej(tx.error) })
 })
@@ -33,7 +33,7 @@ try {
   await page.goto(BASE, { waitUntil: 'domcontentloaded', timeout: 90_000 }); if (FIXTURE) await maybeLoadFixture(page)
   await setAi()
   await page.goto(`${BASE}#/decks/kaoyan-2027-dagang`, { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(1200)
-  await page.evaluate(async () => { const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) }); const words = await new Promise((res) => { const r = db.transaction('words', 'readonly').objectStore('words').getAll(); r.onsuccess = () => res(r.result) }); const list = words.filter((w) => w.deckId === 'kaoyan-2027-dagang').slice(0, 5); await new Promise((res, rej) => { const tx = db.transaction('words', 'readwrite'); for (const w of list) tx.objectStore('words').put({ ...w, examples: [] }); tx.oncomplete = res; tx.onerror = () => rej(tx.error) }) })
+  await page.evaluate(async () => { const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) }); const words = await new Promise((res) => { const r = db.transaction('words', 'readonly').objectStore('words').getAll(); r.onsuccess = () => res(r.result) }); const list = words.filter((w) => w.deckId === 'kaoyan-2027-dagang').slice(0, 5); await new Promise((res, rej) => { const tx = db.transaction('words', 'readwrite'); for (const w of list) tx.objectStore('words').put({ ...w, examples: [] }); tx.oncomplete = res; tx.onerror = () => rej(tx.error) }) })
   await page.getByRole('button', { name: '选择', exact: true }).click(); await page.waitForTimeout(400)
   const rows = page.locator('.mm-list button.mm-row'); for (let i = 0; i < 5; i += 1) await rows.nth(i).click()
   await page.getByRole('button', { name: /AI 生成选中词（5）/ }).click(); await page.waitForTimeout(1000)
@@ -49,7 +49,7 @@ try {
   const fallbackReq = reqs.find((r) => !r.multi)
   assert(multiReq && multiReq.ids.length === 5, `多对象请求应含5词：${JSON.stringify(reqs)}`)
   assert(fallbackReq, `缺失项应触发单对象回退：${JSON.stringify(reqs)}`)
-  const jobs = await page.evaluate(async () => { const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) }); const row = await new Promise((res) => { const r = db.transaction('meta', 'readonly').objectStore('meta').get('ai.generationJobs'); r.onsuccess = () => res(r.result?.value) }); return row ?? [] })
+  const jobs = await page.evaluate(async () => { const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) }); const row = await new Promise((res) => { const r = db.transaction('meta', 'readonly').objectStore('meta').get('ai.generationJobs'); r.onsuccess = () => res(r.result?.value) }); return row ?? [] })
   const job = jobs.find((j) => j.kind === 'examples') ?? null
   record('job', job ? { status: job.status, cursor: job.cursor, results: job.results?.length, failed: job.failed?.length, filter: job.filter } : null)
   assert(job && job.status === 'completed' && job.cursor === 5 && job.results?.length === 5, `job 未写全：${JSON.stringify(job)}`)

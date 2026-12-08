@@ -223,7 +223,7 @@ describe('task-17 C · previewNext 预览（UI 按钮下方「N 天后 / 今日�
     const vague = previewNext('vague', state, NOW)
     const forgot = previewNext('forgot', state, NOW)
 
-    // 与 scheduleNext 一致（预览不骗人）
+    // 与 scheduleNext 完全一致（预览不骗人）
     expect(familiar.longTermDays).toBe(
       scheduleNext(state, 'familiar', NOW).state.nextIntervalDays,
     )

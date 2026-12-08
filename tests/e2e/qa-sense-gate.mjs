@@ -21,7 +21,7 @@ try {
   await page.goto(BASE, { waitUntil: 'domcontentloaded', timeout: 90_000 })
   if (FIXTURE) await maybeLoadFixture(page)
   await page.evaluate(async () => {
-    const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+    const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
     await new Promise((res, rej) => { const tx = db.transaction('settings', 'readwrite'); for (const [key, value] of Object.entries({ 'ai.baseUrl': 'https://api.deepseek.com', 'ai.apiKey': 'sk-TEST', 'ai.model': 'deepseek-chat' })) tx.objectStore('settings').put({ key, value, updatedAt: Date.now() }); tx.oncomplete = res; tx.onerror = () => rej(tx.error) })
   })
   await page.goto(BASE, { waitUntil: 'domcontentloaded' })
@@ -50,7 +50,7 @@ try {
   record('senseLayout390', layout390)
   assert(!layout390.pageOverflow && !layout390.dialogOverflow, `本义助记面板不应横向溢出：${JSON.stringify(layout390)}`)
   const dbg = await page.evaluate(async () => {
-    const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+    const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
     const items = await new Promise((res) => { const r = db.transaction('packItems', 'readonly').objectStore('packItems').index('wordId').getAll('kaoyan-2027-dagang:denounce'); r.onsuccess = () => res(r.result); r.onerror = () => res([]) })
     const packs = await new Promise((res) => { const r = db.transaction('packs', 'readonly').objectStore('packs').getAll(); r.onsuccess = () => res(r.result.filter((p) => p.id === 'fixture-old-v3-semantics')) })
     return { packItems: items.map((i) => ({ packId: i.packId, wordId: i.wordId, status: i.status, coreSenses: i.payload?.coreSenses })), packs: packs.map((p) => ({ id: p.id, kind: p.kind, status: p.status })) }

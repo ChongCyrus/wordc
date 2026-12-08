@@ -24,7 +24,7 @@ export interface BrandConfig {
   defaultDeckId: string
   /** 内置词库 id 列表（公开版只剩大纲） */
   builtinDeckIds: readonly string[]
-  /** 是否启用「从MaiMemo导入」 */
+  /** 是否启用「从墨墨导入」 */
   enableMaimemoImport: boolean
   /** 是否官方/私版体验（公开版 false） */
   isOfficialLike: boolean

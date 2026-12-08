@@ -12,7 +12,7 @@ const { page, close } = await launch()
 const errors = watchErrors(page)
 if (FIXTURE) await page.route('**/packs/**', (r) => r.abort())
 const setSetting = async (key, value) => page.evaluate(async ({ key, value }) => {
-  const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+  const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
   await new Promise((res, rej) => { const tx = db.transaction('settings', 'readwrite'); tx.objectStore('settings').put({ key, value, updatedAt: Date.now() }); tx.oncomplete = res; tx.onerror = () => rej(tx.error) })
 }, { key, value })
 try {
@@ -20,7 +20,7 @@ try {
   if (FIXTURE) await maybeLoadFixture(page)
   // 注入第二个非 rare 本义（索引2），与 fixture rare 本义1 并存
   await page.evaluate(async () => {
-    const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+    const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
     const now = Date.now()
     await new Promise((res, rej) => {
       const tx = db.transaction(['packs', 'packItems'], 'readwrite')
@@ -30,7 +30,7 @@ try {
     })
   })
   await page.evaluate(async () => {
-    const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+    const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
     const w = await new Promise((res) => { const r = db.transaction('words', 'readonly').objectStore('words').get('kaoyan-2027-dagang:denounce'); r.onsuccess = () => res(r.result) })
     if (!w) return
     await new Promise((res, rej) => { const tx = db.transaction('words', 'readwrite'); tx.objectStore('words').put({ ...w, rareCoreSenses: [{ coreSenseIndex: 1, label: 'fixture旧本义', updatedAt: Date.now() }] }); tx.oncomplete = res; tx.onerror = () => rej(tx.error) })
@@ -71,7 +71,7 @@ try {
   const defaultChecked = await toggle.isChecked()
   await toggle.check()
   await page.waitForTimeout(700)
-  const dbOn = await page.evaluate(async () => { const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) }); const row = await new Promise((res) => { const r = db.transaction('settings', 'readonly').objectStore('settings').get('memory.weightedCoreSenseOnly'); r.onsuccess = () => res(r.result) }); return row?.value ?? null })
+  const dbOn = await page.evaluate(async () => { const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) }); const row = await new Promise((res) => { const r = db.transaction('settings', 'readonly').objectStore('settings').get('memory.weightedCoreSenseOnly'); r.onsuccess = () => res(r.result) }); return row?.value ?? null })
   record('weightedToggleOn', { defaultChecked, dbOn, checked: await toggle.isChecked() })
   assert(defaultChecked === false && (await toggle.isChecked()) === true && dbOn === true, '只记本义开关应可开启并持久化')
   const coreOnlyText = (await page.locator('.study-page').innerText()).replace(/\s+/g, ' ')
@@ -83,11 +83,11 @@ try {
   assert(/0 \/ 1 个含义/.test(coreOnlyText), `只记本义总数应为1，实际 ${coreOnlyText.match(/\d+ \/ \d+ 个含义/)?.[0] ?? ''}`)
   await toggle.uncheck()
   await page.waitForTimeout(700)
-  const dbOff = await page.evaluate(async () => { const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) }); const row = await new Promise((res) => { const r = db.transaction('settings', 'readonly').objectStore('settings').get('memory.weightedCoreSenseOnly'); r.onsuccess = () => res(r.result) }); return row?.value ?? null })
+  const dbOff = await page.evaluate(async () => { const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) }); const row = await new Promise((res) => { const r = db.transaction('settings', 'readonly').objectStore('settings').get('memory.weightedCoreSenseOnly'); r.onsuccess = () => res(r.result) }); return row?.value ?? null })
   record('weightedToggleOff', { dbOff, checked: await toggle.isChecked() })
   assert(dbOff === false && (await toggle.isChecked()) === false, '只记本义中途关闭应恢复')
   await page.evaluate(async () => {
-    const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+    const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
     const w = await new Promise((res) => { const r = db.transaction('words', 'readonly').objectStore('words').get('kaoyan-2027-dagang:denounce'); r.onsuccess = () => res(r.result) })
     if (!w) return
     await new Promise((res, rej) => { const tx = db.transaction('words', 'readwrite'); tx.objectStore('words').put({ ...w, rareCoreSenses: [{ coreSenseIndex: 1, label: 'fixture旧本义', updatedAt: Date.now() }, { coreSenseIndex: 2, label: 'fixture第二本义', updatedAt: Date.now() }] }); tx.oncomplete = res; tx.onerror = () => rej(tx.error) })

@@ -251,7 +251,7 @@ $ curl -o /dev/null -w '%{http_code}' http://10.39.234.205:5173/            → 
 ## 9. 给 dev 队友的交接约定
 
 - **谁写哪里**：`dev-algo` 只改 `src/core/`（+ `src/core/index.ts` 导出）；`dev-data` 只改 `src/data/`
-  （Dexie schema、repo、导入导出、MaiMemo API 客户端）；`dev-ui` 只改 `src/ui/`（+ 必要时 `src/app/styles/global.css`
+  （Dexie schema、repo、导入导出、墨墨 API 客户端）；`dev-ui` 只改 `src/ui/`（+ 必要时 `src/app/styles/global.css`
   的 token 值，但保持变量名）。`src/app/router.tsx` 的路由路径与 `src/app/routes.ts` 的 tab 结构是公共契约，
   要改先在群里说。
 - **新增依赖**：先 `send_message` 给 lead 报备（会同步到本文件 §1 版本表）；优先用已有依赖。

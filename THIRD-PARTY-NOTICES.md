@@ -11,7 +11,7 @@
 | KyleBing/english-vocabulary | 词组（中英对照） | BSD 3-Clause | <https://github.com/KyleBing/english-vocabulary>；Copyright (c) 2022-2026, KyleBing |
 | ECDICT | 释义/词频等基础数据 | MIT | <https://github.com/skywind3000/ECDICT> |
 
-> 商业词表词表因版权原因**不随本仓库分发**；如需使用请导入自己的词表。
+> 红宝书词表因版权原因**不随本仓库分发**；如需使用请导入自己的词表。
 > 如你是权利人并认为本仓库内容不当，请提 issue，我们会及时处理。
 
 ## 算法参考（非代码分发）

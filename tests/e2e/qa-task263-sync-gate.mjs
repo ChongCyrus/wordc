@@ -13,7 +13,7 @@ try {
   if (FIXTURE) await maybeLoadFixture(page)
   // 找无状态词 + 无内容词
   const picks = await page.evaluate(async () => {
-    const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+    const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
     const words = await new Promise((res) => { const r = db.transaction('words', 'readonly').objectStore('words').getAll(); r.onsuccess = () => res(r.result) })
     const states = await new Promise((res) => { const r = db.transaction('states', 'readonly').objectStore('states').getAll(); r.onsuccess = () => res(r.result) })
     const stateIds = new Set(states.map((s) => s.wordId))
@@ -27,7 +27,7 @@ try {
   // 1) 详情标记不熟 -> 返回列表已学同步
   await page.goto(`${BASE}#/decks/kaoyan-2027-dagang`, { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(1000)
   await page.evaluate(async (wid) => {
-    const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+    const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
     const st = await new Promise((res) => { const r = db.transaction('states', 'readonly').objectStore('states').get(wid); r.onsuccess = () => res(r.result) })
     window.__beforeState = st ?? null
   }, picks.noState.id)
@@ -37,7 +37,7 @@ try {
   const markLabelBefore = await mark.getAttribute('aria-label')
   await mark.click(); await page.waitForTimeout(800)
   const markLabelAfter = await mark.getAttribute('aria-label')
-  const stateAfter = await page.evaluate(async (wid) => { const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) }); return await new Promise((res) => { const r = db.transaction('states', 'readonly').objectStore('states').get(wid); r.onsuccess = () => res(r.result) }) }, picks.noState.id)
+  const stateAfter = await page.evaluate(async (wid) => { const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) }); return await new Promise((res) => { const r = db.transaction('states', 'readonly').objectStore('states').get(wid); r.onsuccess = () => res(r.result) }) }, picks.noState.id)
   record('markUnfamiliar', { markLabelBefore, markLabelAfter, stateBefore: await page.evaluate(() => window.__beforeState), stateAfter })
   assert(stateAfter && stateAfter.meaningStats && Object.values(stateAfter.meaningStats).some((m) => m.clicks > 0), `标记不熟应写 state clicks：${JSON.stringify(stateAfter)}`)
   // 返回列表 -> 已学筛选应出现该词

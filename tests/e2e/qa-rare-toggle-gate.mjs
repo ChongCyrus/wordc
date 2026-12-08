@@ -16,7 +16,7 @@ try {
   if (FIXTURE) await maybeLoadFixture(page)
   // 注入第二个非 rare 本义（索引2）并清空 rareCoreSenses
   await page.evaluate(async () => {
-    const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+    const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
     const now = Date.now()
     await new Promise((res, rej) => {
       const tx = db.transaction(['packs', 'packItems', 'words'], 'readwrite')

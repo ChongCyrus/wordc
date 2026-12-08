@@ -6,7 +6,7 @@ import { primeLegacySqliteContentSource, resetContentSourceToIdb } from './test-
  * 约定：
  * - sqlite 模式：先写 content_kv（`word-overlay:<wordId>`，内置不可变正文不进 SQLite）；
  *   成功后才由 saveWordOverlay 写 IDB cache；失败抛 ContentWriteError（CONTENT_SQLITE_WRITE_FAILED），**IDB 不回写**。
- * - idb 模式：行为与改造前一致（只写 IDB，不调用 contentWrite）。
+ * - idb 模式：行为与改造前完全一致（只写 IDB，不调用 contentWrite）。
  *
  * 三个文件各自的 save / clear 写路径都要覆盖：成功、失败、idb。
  */

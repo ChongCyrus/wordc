@@ -45,7 +45,7 @@ export interface MaimemoClientOptions {
   /**
    * 强制指定传输模式（测试/特殊宿主用）：
    * - true → 走 APK 原生 HTTP 桥（直连 open.maimemo.com，忽略 proxyUrl）；
-   * - false → 走浏览器 fetch（需要 proxyUrl 跨域代理）；
+   * - false → 走浏览器 fetch（需要 proxyUrl 绕 CORS）；
    * - 缺省 → 自动检测 `isNativeHttpAvailable()`。
    */
   native?: boolean

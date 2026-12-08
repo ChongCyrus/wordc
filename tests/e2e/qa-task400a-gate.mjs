@@ -9,13 +9,13 @@ await mkdir(OUT, { recursive: true })
 const { page, close } = await launch(); const errors = watchErrors(page)
 if (FIXTURE) await page.route('**/packs/**', (r) => r.abort())
 const setRoot = (value) => page.evaluate(async (root) => {
-  const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+  const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
   const id = 'kaoyan-2027-dagang:denounce'
   const w = await new Promise((res) => { const r = db.transaction('words', 'readonly').objectStore('words').get(id); r.onsuccess = () => res(r.result) })
   if (w) await new Promise((res, rej) => { const tx = db.transaction('words', 'readwrite'); tx.objectStore('words').put({ ...w, rootEtymology: root }); tx.oncomplete = res; tx.onerror = () => rej(tx.error) })
 }, value)
 const setSetting = (key, value) => page.evaluate(async ({ key, value }) => {
-  const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+  const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
   await new Promise((res, rej) => { const tx = db.transaction('settings', 'readwrite'); tx.objectStore('settings').put({ key, value, updatedAt: Date.now() }); tx.oncomplete = res; tx.onerror = () => rej(tx.error) })
 }, { key, value })
 const enter = async () => {

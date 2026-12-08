@@ -62,7 +62,7 @@ gh run download <run-id> -n pwa-dist
 
 - `actions/setup-node` 自带 **pnpm store 缓存**（`cache: pnpm`）；
 - Playwright Chromium 缓存 `~/.cache/ms-playwright`，key 取 `tools/e2e/package-lock.json` 哈希；
-- 单测全部**离线**（`fake-indexeddb`、mock MaiMemo API / 文件降级），**不需要 .secrets、token 或外网服务**；
+- 单测全部**离线**（`fake-indexeddb`、mock 墨墨 API / 文件降级），**不需要 .secrets、token 或外网服务**；
 - E2E 只访问本机 `http://127.0.0.1:4173`（`python3 -m http.server` 服务 `dist`），Chromium 用 Playwright 官方安装（x64），
   不使用仓库里 arm64 的 `tools/e2e/chromium`；
 - 产物保留 7 天（`retention-days: 7`）。
@@ -109,7 +109,7 @@ curl -sS -L -H "Authorization: Bearer $GITHUB_TOKEN" \
 
 - ❌ APK 构建 / 签名 / 上传（本机 toolchain 与 keystore 不进 CI；后续如需要单独 job + secrets）
 - ❌ 发布/部署（Releases、Pages、npm 包）
-- ❌ 真实MaiMemo API / 用户 token（导入路径用 mock/文件降级，S11 已验证）
+- ❌ 真实墨墨 API / 用户 token（导入路径用 mock/文件降级，S11 已验证）
 - ❌ 依赖自动升级、CodeQL 等额外 workflow（保持单 workflow，降低维护成本）
 
 ## 7. 本地校验

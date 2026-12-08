@@ -8,7 +8,7 @@
  *   不会被"清缓存/重建 cache"抹掉（重建时从 content_kv 重新 apply 回 IDB meta）。
  *
  * key：`<type>:<normalizeAffixText(text)>`（type ∈ prefix/root/suffix/other），与
- * `buildRootAffixTree` 的节点 `${type}:${normalizedText}` 一致。
+ * `buildRootAffixTree` 的节点 `${type}:${normalizedText}` 完全一致。
  *
  * 写入语义：整条覆盖（overrides 是「某个词根缀当前应该展示的含义集」）；删除写 tombstone。
  */

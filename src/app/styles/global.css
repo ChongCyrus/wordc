@@ -5,7 +5,7 @@
 @tailwind utilities;
 
 /* ============================================================
- * 全局：MaiMemo风 PWA（token 见 tokens.css，仅此一套主题变量）
+ * 全局：墨墨风 PWA（token 见 tokens.css，仅此一套主题变量）
  * - 亮/暗由 <html data-theme="light|dark"> 控制（JS 解析 system 后写具体值）
  * - 全局字号倍数 = <html style="--mm-font-scale:…">（设置 app.fontScale）
  * - 减少动效 = <html data-reduce-motion="true">

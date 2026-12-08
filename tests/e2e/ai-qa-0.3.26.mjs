@@ -165,7 +165,7 @@ async function s2(browser, out = {}) {
     // 空词库
     await page.evaluate(async () => {
       const db = await new Promise((resolve, reject) => {
-        const q = indexedDB.open('wordc')
+        const q = indexedDB.open('momo-reword')
         q.onsuccess = () => resolve(q.result)
         q.onerror = () => reject(q.error)
       })
@@ -179,7 +179,7 @@ async function s2(browser, out = {}) {
     // 小词库（2 词：1 有例句 / 1 无例句）用于确定「选择词库」目标数
     await page.evaluate(async () => {
       const db = await new Promise((resolve, reject) => {
-        const q = indexedDB.open('wordc')
+        const q = indexedDB.open('momo-reword')
         q.onsuccess = () => resolve(q.result)
         q.onerror = () => reject(q.error)
       })

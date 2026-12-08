@@ -21,7 +21,7 @@ import { localMidnight } from './helpers'
 
 const DECK = 'test-deck'
 
-describe('core/ids · id 规则（SPEC §1.4，必须一致）', () => {
+describe('core/ids · id 规则（SPEC §1.4，必须完全一致）', () => {
   it('normalizeHeadword：去空白、合并连续空白、小写', () => {
     expect(normalizeHeadword('  Internet ')).toBe('internet')
     expect(normalizeHeadword('give   up')).toBe('give up')

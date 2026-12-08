@@ -6,6 +6,8 @@
  * ②请求体完全没有 thinking/reasoning_effort 参数。
  */
 import { describe, expect, it } from 'vitest'
+// @ts-expect-error 项目未装 @types/node；仅测试 node 环境读取源码
+import { readFileSync } from 'node:fs'
 import { createLlmProvider } from '../../src/data/ai/provider'
 import type { AiConfig } from '../../src/data/ai/types'
 import { buildRareMeaningsSystemPrompt } from '../../src/data/ai/prompts'
@@ -98,5 +100,46 @@ describe('判定原则文本包含「仔细检查语义重复」要求', () => {
     setPromptOverridesCache('{}')
     expect(buildRareMeaningsSystemPrompt(false)).toContain('尤其是仔细检查')
     expect(buildRareMeaningsSystemPrompt(true)).toContain('尤其是仔细检查')
+  })
+})
+
+describe('P0 回归：thinking 参数必须按模型能力发送（2026-12-08 事故）', () => {
+  /*
+   * 事故经过：默认 ai.thinking='high' 并无条件发送 thinking 参数，
+   * 而默认模型 deepseek-chat 不支持 → 所有 AI 请求失败（AI_UNKNOWN）。
+   * 修复：provider 按 modelSupportsThinking 白名单决定是否发送。
+   */
+  it('deepseek-chat（不支持）即使设了 high 也不发送 thinking', async () => {
+    const p = await capturePayload({ model: 'deepseek-chat', thinking: 'high' })
+    expect(p.thinking).toBeUndefined()
+    expect(p.reasoning_effort).toBeUndefined()
+    // 且应保留 temperature（非思考模式）
+    expect(p.temperature).toBeDefined()
+  })
+
+  it('deepseek-v4-pro（支持）设 high 时正常发送', async () => {
+    const p = await capturePayload({ model: 'deepseek-v4-pro', thinking: 'high' })
+    expect(p.thinking).toEqual({ type: 'enabled' })
+    expect(p.reasoning_effort).toBe('high')
+  })
+
+  it('deepseek-flash（支持）设 max 时正常发送', async () => {
+    const p = await capturePayload({ model: 'deepseek-flash', thinking: 'max' })
+    expect(p.thinking).toEqual({ type: 'enabled' })
+    expect(p.reasoning_effort).toBe('max')
+  })
+
+  it('默认设置值为 default（不发送任何思考参数）', () => {
+    const repo = readFileSync('src/data/settings.repo.ts', 'utf8')
+    expect(repo).toContain("'ai.thinking': 'default'")
+  })
+
+  it('modelSupportsThinking 覆盖关键模型', async () => {
+    const { modelSupportsThinking } = await import('../../src/data/ai/provider')
+    expect(modelSupportsThinking('deepseek-chat')).toBe(false)
+    expect(modelSupportsThinking('deepseek-v4-pro')).toBe(true)
+    expect(modelSupportsThinking('deepseek-flash')).toBe(true)
+    expect(modelSupportsThinking('deepseek-reasoner')).toBe(true)
+    expect(modelSupportsThinking('')).toBe(false)
   })
 })

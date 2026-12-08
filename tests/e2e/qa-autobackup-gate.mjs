@@ -46,7 +46,7 @@ try {
   await page.screenshot({ path: join(OUT, '76b-autobackup-web-360.png') }).catch(() => {})
   assert(!layout.overflow, '360 不应横向溢出')
   const dbg = await page.evaluate(async () => {
-    const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+    const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
     const row = await new Promise((res) => { const r = db.transaction('settings', 'readonly').objectStore('settings').get('data.autoBackupEnabled'); r.onsuccess = () => res(r.result) })
     return { settingRow: row?.value ?? null, bridge: typeof window.MomoBridge }
   })

@@ -11,7 +11,7 @@ export async function loadMinimalFixture(page, fixturePath) {
   const fixture = JSON.parse(await readFile(fixturePath, 'utf8'))
   return page.evaluate(async (fx) => {
     const open = () => new Promise((resolve, reject) => {
-      const req = indexedDB.open('wordc')
+      const req = indexedDB.open('momo-reword')
       req.onsuccess = () => resolve(req.result)
       req.onerror = () => reject(req.error)
     })

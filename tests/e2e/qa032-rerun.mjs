@@ -100,7 +100,7 @@ const annotation = () => page.evaluate(() => {
   }
 })
 const clearDrafts = () => page.evaluate(async () => {
-  const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+  const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
   const packs = await new Promise((res) => { const r = db.transaction('packs', 'readonly').objectStore('packs').getAll(); r.onsuccess = () => res(r.result) })
   const ids = packs.filter((p) => p.draft).map((p) => p.id)
   if (!ids.length) return 0
@@ -114,12 +114,12 @@ const clearDrafts = () => page.evaluate(async () => {
   return ids.length
 })
 const packItemsFor = (ids) => page.evaluate(async (packIds) => {
-  const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+  const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
   const all = await new Promise((res) => { const r = db.transaction('packItems', 'readonly').objectStore('packItems').getAll(); r.onsuccess = () => res(r.result); r.onerror = () => res([]) })
   return all.filter((i) => packIds.includes(i.packId)).map((i) => ({ packId: i.packId, status: i.status, skipReason: i.skipReason ?? null, meaningIndex: i.meaningIndex ?? null, wordId: i.wordId ?? null }))
 }, ids)
 const wordDeep = (wordId) => page.evaluate(async (id) => {
-  const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+  const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
   const words = await new Promise((res) => { const r = db.transaction('words', 'readonly').objectStore('words').getAll(); r.onsuccess = () => res(r.result); r.onerror = () => res([]) })
   const word = words.find((w) => w.id === id)
   if (!word) return null
@@ -309,7 +309,7 @@ raw.phase = '6'
 
 // ---------- 终局 DB 取证（按计划词 id，含 S1 的 Q32A） ----------
 const finalWord = await page.evaluate(async () => {
-  const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+  const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
   const get = (s) => new Promise((res) => { const r = db.transaction(s, 'readonly').objectStore(s).getAll(); r.onsuccess = () => res(r.result); r.onerror = () => res([]) })
   const [words, packs, items, metas] = await Promise.all([get('words'), get('packs'), get('packItems'), get('meta')])
   const active = metas.find((m) => m.key === 'plan.activeId')?.value ?? null

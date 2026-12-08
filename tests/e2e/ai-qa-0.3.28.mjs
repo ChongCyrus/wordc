@@ -84,7 +84,7 @@ const monitorToast = () => page.evaluate(() => { window.__toasts = window.__toas
 const grabToasts = () => page.evaluate(() => [...new Set(window.__toasts || [])]).catch(() => [])
 
 const dbState = () => page.evaluate(async () => {
-  const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+  const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
   const get = (s) => new Promise((res) => { const r = db.transaction(s, 'readonly').objectStore(s).getAll(); r.onsuccess = () => res(r.result); r.onerror = () => res([]) })
   const [packs, items] = await Promise.all([get('packs'), get('packItems')])
   return packs.map((p) => ({ id: p.id, name: p.name, kind: p.kind, status: p.status, source: p.source, draft: !!p.draft, items: items.filter((i) => i.packId === p.id).length, applied: items.filter((i) => i.packId === p.id && i.status === 'applied').length }))
@@ -104,7 +104,7 @@ const setKinds = async (gen, wanted) => {
   }
 }
 const clearDrafts = () => page.evaluate(async () => {
-  const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+  const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
   const packs = await new Promise((res) => { const r = db.transaction('packs', 'readonly').objectStore('packs').getAll(); r.onsuccess = () => res(r.result) })
   const ids = packs.filter((p) => p.draft).map((p) => p.id)
   if (!ids.length) return 0
@@ -170,7 +170,7 @@ log(`build=${raw.build} version=${raw.versionText}`)
 if (raw.build !== 'index-BfF_vX45.js') throw new Error(`构建不符：${raw.build}`)
 // 清零内容包（保留内置词库/单词），与 0.3.27 基线一致
 await page.evaluate(async () => {
-  const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+  const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
   await new Promise((res) => {
     const tx = db.transaction(['meta', 'packs', 'packItems', 'contentRejects'], 'readwrite')
     tx.objectStore('meta').put({ key: 'packs.defaultSeeded', value: { version: 99 }, updatedAt: Date.now() })
@@ -196,7 +196,7 @@ await shot(page, 'S0-01-settings-key')
 await page.reload({ waitUntil: 'domcontentloaded' })
 await sleep(1200)
 raw.settings = await page.evaluate(async () => {
-  const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+  const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
   const rows = await new Promise((res) => { const r = db.transaction('settings', 'readonly').objectStore('settings').getAll(); r.onsuccess = () => res(r.result) })
   const m = Object.fromEntries(rows.map((r) => [r.key, r.value]))
   return { enabled: m['ai.enabled'], provider: m['ai.provider'], keyStorage: m['ai.keyStorage'], transport: m['ai.transport'], maxCost: m['ai.maxCostPerRun'], hasKey: !!m['ai.apiKey'], keyTail: String(m['ai.apiKey'] || '').slice(-4) }
@@ -284,7 +284,7 @@ await run('S2 双击开始生成（真实API）', async (h) => {
     await review.getByRole('button', { name: '关闭', exact: true }).click().catch(() => {})
     await closeDialogs(page)
     await page.evaluate(async () => {
-      const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+      const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
       const packs = await new Promise((res) => { const r = db.transaction('packs', 'readonly').objectStore('packs').getAll(); r.onsuccess = () => res(r.result) })
       const ids = packs.filter((p) => p.draft).map((p) => p.id)
       const tx = db.transaction(['packs', 'packItems'], 'readwrite')
@@ -371,7 +371,7 @@ await run('S4 多c（mock）', async () => {
     out.snapshot = await wordSnapshot(page, 'address')
     out.save = { closed: save.closed, toasts: save.toasts, packs: save.packs.filter((p) => p.name === 'AI 生成') }
     out.skipReasons = await page.evaluate(async () => {
-      const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+      const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
       const items = await new Promise((res) => { const r = db.transaction('packItems', 'readonly').objectStore('packItems').getAll(); r.onsuccess = () => res(r.result); r.onerror = () => res([]) })
       return items.filter((i) => i.status !== 'applied').map((i) => ({ status: i.status, reason: i.skipReason, headword: i.headword, meaningIndex: i.meaningIndex, meaningId: i.meaningId, payloadKeys: Object.keys(i.payload ?? {}) })).slice(0, 6)
     })

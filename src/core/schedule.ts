@@ -1,7 +1,7 @@
 /**
  * 调度（SPEC §3.3 / §3.4 / §3.5）：把「评分」变成新的 WordState + 待写 ReviewLog。
  *
- * 定稿策略 = MaiMemo MM-3.2+ 生产口径「保留率阈值法」：
+ * 定稿策略 = 墨墨 MM-3.2+ 生产口径「保留率阈值法」：
  *   nextInterval = clamp(round(-h · log2(R_target)), 1, 365)，R_target = 0.9
  *
  * 规则要点：

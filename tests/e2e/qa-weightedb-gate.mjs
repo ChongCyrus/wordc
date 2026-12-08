@@ -9,11 +9,11 @@ await mkdir(OUT, { recursive: true })
 const { page, close } = await launch(); const errors = watchErrors(page)
 if (FIXTURE) await page.route('**/packs/**', (r) => r.abort())
 const setSettings = async (pairs) => page.evaluate(async (pairs) => {
-  const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+  const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
   await new Promise((res, rej) => { const tx = db.transaction('settings', 'readwrite'); for (const [key, value] of Object.entries(pairs)) tx.objectStore('settings').put({ key, value, updatedAt: Date.now() }); tx.oncomplete = res; tx.onerror = () => rej(tx.error) })
 }, pairs)
 const setF = async (f) => page.evaluate(async (f) => {
-  const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+  const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
   const wordId = 'kaoyan-2027-dagang:denounce'
   const word = await new Promise((res) => { const r = db.transaction('words', 'readonly').objectStore('words').get(wordId); r.onsuccess = () => res(r.result) })
   const state = await new Promise((res) => { const r = db.transaction('states', 'readonly').objectStore('states').get(wordId); r.onsuccess = () => res(r.result) })
@@ -40,7 +40,7 @@ try {
   await page.goto(BASE, { waitUntil: 'domcontentloaded', timeout: 90_000 })
   if (FIXTURE) await maybeLoadFixture(page)
   await page.evaluate(async () => {
-    const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+    const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
     const w = await new Promise((res) => { const r = db.transaction('words', 'readonly').objectStore('words').get('kaoyan-2027-dagang:denounce'); r.onsuccess = () => res(r.result) })
     if (w) await new Promise((res, rej) => { const tx = db.transaction('words', 'readwrite'); tx.objectStore('words').put({ ...w, rareCoreSenses: [], rareMeaningIds: [] }); tx.oncomplete = res; tx.onerror = () => rej(tx.error) })
     await new Promise((res, rej) => { const tx = db.transaction('settings', 'readwrite'); for (const [key, value] of Object.entries({ 'memory.totalRepeats': 3, 'memory.weightedMin': 1, 'memory.weightedMax': 10, 'memory.weightedK': 1, 'memory.weightedCoreSenseOnly': false })) tx.objectStore('settings').put({ key, value, updatedAt: Date.now() }); tx.oncomplete = res; tx.onerror = () => rej(tx.error) })
@@ -52,7 +52,7 @@ try {
   for (const [f, expected] of cases) {
     await enter()
     await setF(f)
-    const dump = await page.evaluate(async () => { const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) }); const st = await new Promise((res) => { const r = db.transaction('states', 'readonly').objectStore('states').get('kaoyan-2027-dagang:denounce'); r.onsuccess = () => res(r.result) }); return { stats: st?.meaningStats ?? null, core: st?.coreSenseStats ?? null } })
+    const dump = await page.evaluate(async () => { const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) }); const st = await new Promise((res) => { const r = db.transaction('states', 'readonly').objectStore('states').get('kaoyan-2027-dagang:denounce'); r.onsuccess = () => res(r.result) }); return { stats: st?.meaningStats ?? null, core: st?.coreSenseStats ?? null } })
     record(`debugF${f}`, dump)
     const t = await readTotal()
     record(`f${f}`, { ...t, expected })

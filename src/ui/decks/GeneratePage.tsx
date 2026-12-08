@@ -6,6 +6,7 @@ import {
   getGenerationJobPendingTargets,
   queryAdvancedFilter,
   createGenerationJob,
+  pauseGenerationJob,
   runGenerationJob,
   loadAiSettings,
 } from '../../data'
@@ -53,10 +54,25 @@ export default function GeneratePage() {
   const [batchSize, setBatchSize] = useState(10)
   const [concurrency, setConcurrency] = useState(2)
   const [budgetYuan, setBudgetYuan] = useState(3)
+  /*
+   * 2026-12-08 用户需求：生成前页可直接设置「模型名 + 思考强度」。
+   * undefined = 跟随「设置 → AI」里的全局值（默认行为，不改动既有配置）。
+   */
+  const [modelOverride, setModelOverride] = useState<string | undefined>(undefined)
+  const [thinkingOverride, setThinkingOverride] = useState<'default' | 'off' | 'low' | 'high' | 'max' | undefined>(undefined)
+  /** 全局 AI 设置（用于展示当前模型/思考强度，作为覆盖时的默认提示） */
+  const [globalAi, setGlobalAi] = useState<{ model: string; thinking: string } | null>(null)
   const [starting, setStarting] = useState(false)
   const abortRef = useRef<AbortController | null>(null)
   const pausedRef = useRef(false)
   const autoStartedRef = useRef(false)
+
+  useEffect(() => {
+    // 2026-12-08：读取全局 AI 设置，展示当前模型/思考强度（供本页覆盖时参考）
+    void loadAiSettings()
+      .then((s) => setGlobalAi({ model: s.config.model, thinking: (s.config as { thinking?: string }).thinking ?? 'default' }))
+      .catch(() => setGlobalAi(null))
+  }, [])
 
   useEffect(() => {
     try {
@@ -160,7 +176,43 @@ export default function GeneratePage() {
     return () => window.clearInterval(timer)
   }, [starting, job?.id, jobId])
 
-  useEffect(() => () => abortRef.current?.abort(), [])
+  /*
+   * 2026-12-08 用户报障：在生成页切到「我的」等其它页面，正在跑的任务会被取消。
+   *
+   * 根因：这里卸载时无条件 abortRef.current.abort()，
+   * 而 runner 捕获到 abort 后把任务状态写成 'canceled'（不可续跑）。
+   *
+   * 修复：卸载时**先标记暂停意图**再 abort。
+   * runner 已有逻辑：若任务状态已是 'paused'，abort 后置 paused 而非 canceled
+   * （见 generation-runner.ts catch 分支的 pausedNow 判断），
+   * 这样任务保留 cursor 与已生成结果，回页面点「继续」即可续跑，不丢进度。
+   */
+  useEffect(
+    () => () => {
+      const ctrl = abortRef.current
+      const id = job?.id ?? jobId
+      if (!ctrl || !id) return
+      /*
+       * 2026-12-08 二次修复：上一版写成
+       *   void pauseGenerationJob(id); ctrl.abort()
+       * —— pause 是异步的，abort 立刻触发时 DB 里状态还是 running，
+       * runner 的 pausedNow 判断读到 running，于是仍记成 canceled（用户仍看到「已取消」）。
+       *
+       * 现在改为：**先 await 暂停落库，再 abort**，保证 runner 读到 paused。
+       * 卸载回调不能 await，所以包一个 async IIFE；abort 放在 finally 确保一定执行。
+       */
+      void (async () => {
+        try {
+          await pauseGenerationJob(id)
+        } catch {
+          /* 取消失败也继续 abort，避免请求悬挂 */
+        } finally {
+          ctrl.abort()
+        }
+      })()
+    },
+    [job?.id, jobId],
+  )
 
   const startUnified = async () => {
     const selectedWordLevel = selectedKinds
@@ -221,9 +273,15 @@ export default function GeneratePage() {
       pausedRef.current = false
       const controller = new AbortController()
       abortRef.current = controller
+      const effectiveConfig = {
+        ...settings.config,
+        ...(modelOverride ? { model: modelOverride } : {}),
+        // 'default' 表示不传参数（回退旧行为），其余按强度发送
+        ...(thinkingOverride && thinkingOverride !== 'default' ? { thinking: thinkingOverride } : {}),
+      }
       const result = await runGenerationJob({
         jobId: activeJob.id,
-        config: settings.config,
+        config: effectiveConfig,
         batchSize,
         concurrency,
         deps: { signal: controller.signal },
@@ -316,6 +374,35 @@ export default function GeneratePage() {
           <span>预算 ¥</span>
           <NumberDraftInput className="mm-input" min={0} value={budgetYuan} onCommit={setBudgetYuan} />
         </label>
+      </div>
+      {/* 2026-12-08 用户需求：生成前页可直接设模型名与思考强度，空=跟随设置 */}
+      <div className="filter-batch-controls" style={{ marginTop: 8 }}>
+        <label className="filter-batch-field" style={{ flexBasis: '100%' }}>
+          <span>模型（空=跟随设置）</span>
+          <input
+            className="mm-input"
+            placeholder={globalAi?.model ? `跟随设置：${globalAi.model}` : '跟随设置'}
+            value={modelOverride ?? ''}
+            onChange={(e) => setModelOverride(e.target.value.trim() ? e.target.value : undefined)}
+          />
+        </label>
+        <label className="filter-batch-field">
+          <span>思考强度</span>
+          <select
+            className="mm-input"
+            value={thinkingOverride ?? 'default'}
+            onChange={(e) => setThinkingOverride(e.target.value as typeof thinkingOverride)}
+          >
+            <option value="default">跟随设置{globalAi ? `（${globalAi.thinking}）` : ''}</option>
+            <option value="high">high（推荐判断类）</option>
+            <option value="max">max</option>
+            <option value="low">low</option>
+            <option value="off">off（关闭）</option>
+          </select>
+        </label>
+      </div>
+      <div className="mm-caption" style={{ marginTop: 4 }}>
+        思考强度仅 deepseek-v4-pro / deepseek-flash / reasoner 支持；当前模型不支持时会自动忽略，不会报错。
       </div>
       <div className="mm-caption" style={{ marginTop: 8 }}>
         已选类型 {selectedKinds.length} · 最终目标 {finalTargetCount} 个

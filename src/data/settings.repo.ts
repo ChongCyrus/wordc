@@ -119,9 +119,18 @@ export const SETTINGS_DEFAULTS: AppSettings = {
   'ai.provider': 'deepseek',
   'ai.baseUrl': 'https://api.deepseek.com',
   'ai.model': 'deepseek-chat',
-  // 2026-12-08：思考强度。默认 'high'——显式开启思考，不依赖服务端默认值漂移；
-  // 标记不常考/引申图归纳这类判断任务明显受益。可在设置里改为 default/low/max/off。
-  'ai.thinking': 'high',
+  /*
+   * 2026-12-08：思考强度。
+   * 默认改回 'default'（不发送任何 thinking 参数）——
+   * 上一版默认 'high' 无条件发送，与默认模型 deepseek-chat 不兼容，
+   * 导致所有 AI 请求失败（P0 事故）。现由 provider 按模型能力白名单决定发送。
+   * 用户如需更强的语义判断（如标记不常考），可在设置里显式选 high/max。
+   */
+  'ai.thinking': 'default',
+  // 2026-12-08：AI 请求超时（默认 60s；复杂任务可调至 600s）
+  'ai.timeoutMs': 60_000,
+  // 2026-12-08：w-c 页侧边「增加不熟悉度」按钮（默认关）
+  'memory.showFamiliarityButton': false,
   // ⚠️ 敏感：仅本机；导出/迁移包过滤，不进日志
   'ai.apiKey': '',
   'ai.keyStorage': 'persistent',
@@ -254,6 +263,8 @@ const RULES: Record<SettingKey, Rule> = {
   },
   'ai.model': { kind: 'string', maxLength: 200 },
   'ai.thinking': { kind: 'enum', values: ['default', 'off', 'low', 'high', 'max'] },
+  'ai.timeoutMs': { kind: 'number', min: 10_000, max: 600_000, step: 5_000 },
+  'memory.showFamiliarityButton': { kind: 'boolean' },
   // 敏感项：允许空串（清空 Key）
   'ai.apiKey': { kind: 'string', maxLength: 2048, allowEmpty: true },
   'ai.keyStorage': { kind: 'enum', values: ['persistent', 'session'] },

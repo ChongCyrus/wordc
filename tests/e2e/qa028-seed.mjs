@@ -23,7 +23,7 @@ while (Date.now() < deadline) {
     const text = document.body.innerText
     if (!document.querySelectorAll('.mm-kpi').length && !/开始学习|继续学习/.test(text)) return false
     try {
-      const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+      const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
       const n = await new Promise((res) => { const r = db.transaction('words', 'readonly').objectStore('words').count(); r.onsuccess = () => res(r.result); r.onerror = () => res(0) })
       return n > 100
     } catch { return false }

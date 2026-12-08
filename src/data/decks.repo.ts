@@ -5,7 +5,7 @@
  * 所有写操作在 `db.transaction` 内完成，并同步维护 `deck.wordCount / updatedAt`。
  */
 
-import { familiarity, isDue, newDeckId, normalizeHeadword, wordIdOf } from '../core'
+import { familiarity, isDue, newDeckId, normalizeHeadword, startOfLocalDay, wordIdOf } from '../core'
 import type { Deck, DeckSource, Word } from '../core'
 import { getDb } from './db'
 import { BRAND } from '../app/brand'
@@ -44,6 +44,8 @@ export interface DeckProgress {
   suspendedCount: number
   /** 今天到期（含已过期） */
   dueCount: number
+  /** 2026-12-08：今日仍待复习（已排除今天复习过的），UI 展示用 */
+  dueTodayCount: number
   /** 已学占比 0–1 */
   progress: number
 }
@@ -326,13 +328,46 @@ export async function getDeckProgress(deckId: string, now: number = Date.now()):
   let masteredCount = 0
   let suspendedCount = 0
   let dueCount = 0
+  /*
+   * 2026-12-08 用户报障：今日全部复习完，词库卡片仍显示「今天到期 45 个」。
+   * 原因：dueCount 用 isDue(state, now)，包含**今天已复习过**的词
+   * （当天非首次反馈不改 dueAt，或 dueAt 仍是今天早些时候）。
+   * 现同时算出 dueTodayCount（排除今日已复习）：
+   *   - dueCount      = 物理到期数（保留，供其它统计用）
+   *   - dueTodayCount = 今日仍待复习数（UI 展示用，与首页口径一致）
+   */
+  /*
+   * 性能（2026-12-08）：先统计到期数，**没有到期词就不查复习日志**。
+   * 否则每个词库都要跑一次今日日志范围查询——首页/词库列表按 deck 逐个调用，
+   * 无谓开销会明显拖慢首屏。
+   */
+  let dueCount0 = 0
+  for (const state of states) if (isDue(state, now)) dueCount0 += 1
+
+  let reviewedTodayIds: Set<string> | null = null
+  if (dueCount0 > 0) {
+    const dayStart = startOfLocalDay(now)
+    const todayLogs = await db.reviewLogs
+      .where('[deckId+reviewedAt]')
+      .between([deckId, dayStart], [deckId, now], true, true)
+      .toArray()
+    reviewedTodayIds = new Set(
+      todayLogs
+        .filter((log) => log.longTermUpdate && (log as { corrected?: boolean }).corrected !== true)
+        .map((log) => log.wordId),
+    )
+  }
+  let dueTodayCount = 0
   for (const state of states) {
     if (state.phase === 'learning') learningCount += 1
     else if (state.phase === 'review') reviewCount += 1
     else if (state.phase === 'lapsed') lapsedCount += 1
     else if (state.phase === 'mastered') masteredCount += 1
     else if (state.phase === 'suspended') suspendedCount += 1
-    if (isDue(state, now)) dueCount += 1
+    if (isDue(state, now)) {
+      dueCount += 1
+      if (!reviewedTodayIds || !reviewedTodayIds.has(state.wordId)) dueTodayCount += 1
+    }
   }
   const studiedCount = states.filter((state) => state.phase !== 'new').length
   return {
@@ -346,6 +381,7 @@ export async function getDeckProgress(deckId: string, now: number = Date.now()):
     masteredCount,
     suspendedCount,
     dueCount,
+    dueTodayCount,
     progress: wordCount > 0 ? studiedCount / wordCount : 0,
   }
 }

@@ -13,7 +13,7 @@ try {
   if (FIXTURE) await maybeLoadFixture(page)
   // 补 60 个状态便于排行分页
   await page.evaluate(async () => {
-    const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+    const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
     const words = await new Promise((res) => { const r = db.transaction('words', 'readonly').objectStore('words').getAll(); r.onsuccess = () => res(r.result) })
     const states = await new Promise((res) => { const r = db.transaction('states', 'readonly').objectStore('states').getAll(); r.onsuccess = () => res(r.result) })
     const base = states[0]
@@ -26,7 +26,7 @@ try {
   })
   // 把当前计划 index 推到末尾
   await page.evaluate(async () => {
-    const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+    const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
     const id = await new Promise((res) => { const r = db.transaction('meta', 'readonly').objectStore('meta').get('plan.activeId'); r.onsuccess = () => res(r.result?.value) })
     const plan = await new Promise((res) => { const r = db.transaction('plans', 'readonly').objectStore('plans').get(id); r.onsuccess = () => res(r.result) })
     await new Promise((res, rej) => { const tx = db.transaction('plans', 'readwrite'); tx.objectStore('plans').put({ ...plan, index: plan.wordIds.length, updatedAt: Date.now() }); tx.oncomplete = res; tx.onerror = () => rej(tx.error) })
@@ -37,11 +37,11 @@ try {
   await page.locator('a.mm-row').first().click(); await page.waitForTimeout(800)
   const boxes = page.locator('.mm-list input[type=checkbox]')
   for (let i = 0; i < 3; i += 1) await boxes.nth(i).check()
-  const before = await page.evaluate(async () => { const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) }); const id = await new Promise((res) => { const r = db.transaction('meta', 'readonly').objectStore('meta').get('plan.activeId'); r.onsuccess = () => res(r.result?.value) }); const plan = await new Promise((res) => { const r = db.transaction('plans', 'readonly').objectStore('plans').get(id); r.onsuccess = () => res(r.result) }); const states = await new Promise((res) => { const r = db.transaction('states', 'readonly').objectStore('states').count(); r.onsuccess = () => res(r.result) }); return { len: plan.wordIds.length, index: plan.index, ids: plan.wordIds.slice(0, 10), states } })
+  const before = await page.evaluate(async () => { const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) }); const id = await new Promise((res) => { const r = db.transaction('meta', 'readonly').objectStore('meta').get('plan.activeId'); r.onsuccess = () => res(r.result?.value) }); const plan = await new Promise((res) => { const r = db.transaction('plans', 'readonly').objectStore('plans').get(id); r.onsuccess = () => res(r.result) }); const states = await new Promise((res) => { const r = db.transaction('states', 'readonly').objectStore('states').count(); r.onsuccess = () => res(r.result) }); return { len: plan.wordIds.length, index: plan.index, ids: plan.wordIds.slice(0, 10), states } })
   await page.getByRole('button', { name: /抽这些词复习（3）/ }).click()
   await page.getByRole('dialog', { name: '抽这些词复习？' }).getByRole('button', { name: /追加 3 词/ }).click()
   await page.waitForFunction(() => /已追加/.test(document.body.innerText), null, { timeout: 10_000 })
-  const after = await page.evaluate(async () => { const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) }); const id = await new Promise((res) => { const r = db.transaction('meta', 'readonly').objectStore('meta').get('plan.activeId'); r.onsuccess = () => res(r.result?.value) }); const plan = await new Promise((res) => { const r = db.transaction('plans', 'readonly').objectStore('plans').get(id); r.onsuccess = () => res(r.result) }); const states = await new Promise((res) => { const r = db.transaction('states', 'readonly').objectStore('states').count(); r.onsuccess = () => res(r.result) }); return { len: plan.wordIds.length, index: plan.index, ids: plan.wordIds.slice(0, 10), states } })
+  const after = await page.evaluate(async () => { const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) }); const id = await new Promise((res) => { const r = db.transaction('meta', 'readonly').objectStore('meta').get('plan.activeId'); r.onsuccess = () => res(r.result?.value) }); const plan = await new Promise((res) => { const r = db.transaction('plans', 'readonly').objectStore('plans').get(id); r.onsuccess = () => res(r.result) }); const states = await new Promise((res) => { const r = db.transaction('states', 'readonly').objectStore('states').count(); r.onsuccess = () => res(r.result) }); return { len: plan.wordIds.length, index: plan.index, ids: plan.wordIds.slice(0, 10), states } })
   record('completedPlanAppend', { before, after })
   assert(after.index === before.index && after.states === before.states && after.ids.slice(0, before.ids.length).join() === before.ids.join() && after.len > before.len, `已完成计划追加应不改 index/前缀/DHP：${JSON.stringify({ before, after })}`)
   // 去重：再追加同样 3 词
@@ -49,7 +49,7 @@ try {
   await page.getByRole('button', { name: /抽这些词复习（3）/ }).click()
   await page.getByRole('dialog', { name: '抽这些词复习？' }).getByRole('button', { name: /追加 3 词/ }).click()
   await page.waitForTimeout(800)
-  const afterDup = await page.evaluate(async () => { const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) }); const id = await new Promise((res) => { const r = db.transaction('meta', 'readonly').objectStore('meta').get('plan.activeId'); r.onsuccess = () => res(r.result?.value) }); const plan = await new Promise((res) => { const r = db.transaction('plans', 'readonly').objectStore('plans').get(id); r.onsuccess = () => res(r.result) }); return plan.wordIds.length })
+  const afterDup = await page.evaluate(async () => { const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) }); const id = await new Promise((res) => { const r = db.transaction('meta', 'readonly').objectStore('meta').get('plan.activeId'); r.onsuccess = () => res(r.result?.value) }); const plan = await new Promise((res) => { const r = db.transaction('plans', 'readonly').objectStore('plans').get(id); r.onsuccess = () => res(r.result) }); return plan.wordIds.length })
   record('dedup', { afterLen: afterDup })
   assert(afterDup === after.len, `重复追加应去重：${after.len}→${afterDup}`)
   // 进入 /study 能继续（board）

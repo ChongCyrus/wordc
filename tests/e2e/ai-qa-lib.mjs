@@ -59,7 +59,7 @@ export function assert(cond, msg) {
 // ---------- DB ----------
 export async function dbOpen(page) {
   return page.evaluate(async () => {
-    const req = indexedDB.open('wordc')
+    const req = indexedDB.open('momo-reword')
     return await new Promise((resolve, reject) => {
       req.onsuccess = () => resolve(true)
       req.onerror = () => reject(req.error)
@@ -71,7 +71,7 @@ export async function putSetting(page, key, value) {
   return page.evaluate(
     async ({ key, value }) => {
       const db = await new Promise((resolve, reject) => {
-        const req = indexedDB.open('wordc')
+        const req = indexedDB.open('momo-reword')
         req.onsuccess = () => resolve(req.result)
         req.onerror = () => reject(req.error)
       })
@@ -90,7 +90,7 @@ export async function putSetting(page, key, value) {
 export async function getSetting(page, key) {
   return page.evaluate(async (k) => {
     const db = await new Promise((resolve, reject) => {
-      const req = indexedDB.open('wordc')
+      const req = indexedDB.open('momo-reword')
       req.onsuccess = () => resolve(req.result)
       req.onerror = () => reject(req.error)
     })
@@ -117,7 +117,7 @@ export async function setupAi(page, { key = 'sk-QA-TEST-KEY', baseUrl = 'https:/
 export async function resolveDeckId(page) {
   return page.evaluate(async () => {
     const db = await new Promise((resolve, reject) => {
-      const r = indexedDB.open('wordc')
+      const r = indexedDB.open('momo-reword')
       r.onsuccess = () => resolve(r.result)
       r.onerror = () => reject(r.error)
     })
@@ -138,7 +138,7 @@ export async function resolveDeckId(page) {
 export async function listDrafts(page) {
   return page.evaluate(async () => {
     const db = await new Promise((resolve, reject) => {
-      const r = indexedDB.open('wordc')
+      const r = indexedDB.open('momo-reword')
       r.onsuccess = () => resolve(r.result)
       r.onerror = () => reject(r.error)
     })
@@ -163,7 +163,7 @@ export async function listDrafts(page) {
 export async function listPacks(page) {
   return page.evaluate(async () => {
     const db = await new Promise((resolve, reject) => {
-      const r = indexedDB.open('wordc')
+      const r = indexedDB.open('momo-reword')
       r.onsuccess = () => resolve(r.result)
       r.onerror = () => reject(r.error)
     })
@@ -179,7 +179,7 @@ export async function listPacks(page) {
 export async function wordSnapshot(page, headword) {
   return page.evaluate(async (hw) => {
     const db = await new Promise((resolve, reject) => {
-      const r = indexedDB.open('wordc')
+      const r = indexedDB.open('momo-reword')
       r.onsuccess = () => resolve(r.result)
       r.onerror = () => reject(r.error)
     })
@@ -225,7 +225,7 @@ export async function waitSeededHome(page, timeout = 120_000) {
       if (!(hasKpi && /开始学习|继续学习|查看今日/.test(text) && /待复习/.test(text) && /待新学/.test(text))) return false
       try {
         const db = await new Promise((resolve, reject) => {
-          const req = indexedDB.open('wordc')
+          const req = indexedDB.open('momo-reword')
           req.onsuccess = () => resolve(req.result)
           req.onerror = () => reject(req.error)
         })
@@ -249,7 +249,7 @@ export async function waitDefaultPacksSeeded(page, timeout = 120_000) {
     const ok = await page.evaluate(async () => {
       try {
         const db = await new Promise((resolve, reject) => {
-          const req = indexedDB.open('wordc')
+          const req = indexedDB.open('momo-reword')
           req.onsuccess = () => resolve(req.result)
           req.onerror = () => reject(req.error)
         })
@@ -290,7 +290,7 @@ export async function injectPlanForWord(page, count, options = {}) {
   const deckId = await resolveDeckId(page)
   return page.evaluate(async ({ n, deck, options }) => {
     const db = await new Promise((resolve, reject) => {
-      const r = indexedDB.open('wordc')
+      const r = indexedDB.open('momo-reword')
       r.onsuccess = () => resolve(r.result)
       r.onerror = () => reject(r.error)
     })
@@ -508,7 +508,7 @@ export async function prepareClean(page) {
   await waitSeededHome(page)
   await page.evaluate(async () => {
     const db = await new Promise((resolve, reject) => {
-      const q = indexedDB.open('wordc')
+      const q = indexedDB.open('momo-reword')
       q.onsuccess = () => resolve(q.result)
       q.onerror = () => reject(q.error)
     })

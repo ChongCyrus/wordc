@@ -227,7 +227,12 @@ export default function HomePage() {
               />
             </div>
             <div className="mm-caption">
-              今天到期 {study.progress?.dueCount ?? 0} 个 · 点此查看词库详情
+              {(() => {
+                // 2026-12-08：展示「今日仍待复习」（已排除今天复习过的），与首页今日任务口径一致。
+                // 原用 dueCount（物理到期数）会在复习完后仍显示几十个，误导用户。
+                const left = study.progress?.dueTodayCount ?? 0
+                return left > 0 ? `今日还能复习 ${left} 个 · 点此查看词库详情` : '今日复习已完成 · 点此查看词库详情'
+              })()}
             </div>
           </Card>
 

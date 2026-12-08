@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import type { Rating } from '../../core'
 import { useStudySession } from './hooks/useStudySession'
 import { speakWord, warmUpVoices } from './lib/speech'
@@ -140,6 +140,7 @@ import {
   readSwipeSensitivity,
 } from './lib/derivation-width'
 import { registerNativeBack } from './lib/native-back'
+import { goToDesignParent } from '../../app/design-back'
 import {
   partEncounterInstanceKey,
   shouldRecordPartEncountersNow,
@@ -152,6 +153,7 @@ import {
  */
 export default function StudyPage() {
   const navigate = useNavigate()
+  const location = useLocation()
 
   /* ---------- toast ---------- */
   const [toast, setToast] = useState<string | null>(null)
@@ -581,8 +583,26 @@ export default function StudyPage() {
     const previous = previousStageRef.current
     previousStageRef.current = stage
     if (stage === 'memory') {
-      memoryScrollRef.current = bodyRef.current?.scrollTop ?? 0
-      if (bodyRef.current) bodyRef.current.scrollTop = 0
+      /*
+       * 2026-12-08 真根因修复（用户第三次报障「下一页自动跳到顶部」）：
+       *
+       * 这段本意是「**刚进入**记忆页时把注释面滚动位置存起来并归零」，
+       * 但依赖数组里有 `actions`，而 useStudySession 返回的 `actions` 是
+       * **每次渲染都新建的对象字面量**（未 memo）。于是本 effect 每次渲染都重跑，
+       * 在记忆页里每点一次卡片（session 变化 → 重渲染）就把 scrollTop 归零
+       * → 表现为「翻到下一页自动跳回顶部」。
+       *
+       * 为什么「只记本义」没这个现象：它的 .memory-stage 有 overflow-y:auto，
+       * 真正的滚动容器是 stage 内部，bodyRef（.study-body）的 scrollTop 恒为 0，
+       * 把 0 归零自然看不出效果 —— 所以问题只在其它模式暴露。
+       *
+       * 修复：只有**从别的阶段进入**记忆页时才记录并归零；
+       * 同一记忆阶段内的翻页 / 计数变化一律不动滚动位置。
+       */
+      if (previous !== 'memory') {
+        memoryScrollRef.current = bodyRef.current?.scrollTop ?? 0
+        if (bodyRef.current) bodyRef.current.scrollTop = 0
+      }
       return
     }
     if (stage === 'annotation' && previous === 'memory') {
@@ -597,6 +617,7 @@ export default function StudyPage() {
   useEffect(() => {
     if (stage === 'board' && bodyRef.current) bodyRef.current.scrollTop = 0
   }, [stage, session?.word.wordId])
+
 
   /* ---------- 返回上一词（plan 驱动：浏览不改状态，点评分才改判） ---------- */
   const canGoBack = study.canGoBack
@@ -780,7 +801,12 @@ export default function StudyPage() {
         actions.exitMemory()
         return true
       }
-      return false
+      /*
+       * 2026-12-08 修复：这里原来 return false，原生会 fallbackBack() →
+       * webView.goBack() → 回到「时间上的上一页」（用户三次报障的第三处根因）。
+       * 改为按设计层级返回：学习页的设计父级是首页。
+       */
+      return goToDesignParent(location.pathname, (to, opts) => navigate(to, opts))
     })
     return unregister
   }, [
@@ -1675,6 +1701,18 @@ export default function StudyPage() {
               : null
           }
           hasTopControls={study.activeCoreSense != null}
+          /*
+           * 2026-12-08 用户需求：w-c 页侧边「增加不熟悉度」按钮（设置可关）。
+           * 点击等价于在注释面点该含义行 → 复用 actions.markMeaning。
+           * 只在「记忆具体含义」阶段显示；本义阶段（activeCoreSense）不显示。
+           */
+          {...(appSettings?.['memory.showFamiliarityButton'] === true &&
+          !study.activeCoreSense &&
+          session.activeMeaningId
+            ? {
+                onMarkUnfamiliar: () => void actions.markMeaning(session.activeMeaningId!),
+              }
+            : {})}
           threeTapRecall={appSettings?.['memory.threeTapRecall'] !== false}
           cardFlashAnimation={(appSettings as Record<string, unknown> | undefined)?.['memory.cardFlashAnimation'] === true}
           coreSenseGloss={study.coreSenseContent?.gloss ?? null}

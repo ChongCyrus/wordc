@@ -8,7 +8,7 @@ const record = (k, v) => { result.checks[k] = v; console.log(`[final2] ${k}: ${J
 await mkdir(OUT, { recursive: true })
 const { page, close } = await launch(); const errors = watchErrors(page)
 if (FIXTURE) await page.route('**/packs/**', (r) => r.abort())
-const clearPlan = () => page.evaluate(async () => { const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) }); await new Promise((res, rej) => { const tx = db.transaction(['plans', 'meta'], 'readwrite'); tx.objectStore('plans').clear(); tx.objectStore('meta').delete('plan.activeId'); tx.oncomplete = res; tx.onerror = () => rej(tx.error) }) })
+const clearPlan = () => page.evaluate(async () => { const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) }); await new Promise((res, rej) => { const tx = db.transaction(['plans', 'meta'], 'readwrite'); tx.objectStore('plans').clear(); tx.objectStore('meta').delete('plan.activeId'); tx.oncomplete = res; tx.onerror = () => rej(tx.error) }) })
 try {
   await page.goto(BASE, { waitUntil: 'domcontentloaded', timeout: 90_000 }); if (FIXTURE) await maybeLoadFixture(page)
   await clearPlan(); await page.goto(BASE, { waitUntil: 'domcontentloaded' }); await page.reload({ waitUntil: 'domcontentloaded', timeout: 60_000 }); await waitHome(page, 90_000); await page.waitForTimeout(1000)

@@ -106,7 +106,7 @@ jobs:
         run: |
           set -o pipefail
           start=$(date +%s)
-          if [ -d data/packs/dagang ] && [ -f scripts/build-private.sh ]; then
+          if [ -d data/packs/hongbaoshu ] && [ -f scripts/build-private.sh ]; then
             bash scripts/build-private.sh 2>&1 | tee ci-logs/build.log
           else
             pnpm build 2>&1 | tee ci-logs/build.log

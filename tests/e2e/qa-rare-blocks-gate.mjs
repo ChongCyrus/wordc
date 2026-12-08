@@ -16,7 +16,7 @@ await page.route('**/chat/completions', (route) => route.fulfill({
   body: JSON.stringify({ choices: [{ message: { content: '{"rareMeaningIndexes":[1],"rareCoreSenseIndexes":[1]}' } }] }),
 }))
 const setSetting = async (key, value) => page.evaluate(async ({ key, value }) => {
-  const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+  const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
   await new Promise((res, rej) => { const tx = db.transaction('settings', 'readwrite'); tx.objectStore('settings').put({ key, value, updatedAt: Date.now() }); tx.oncomplete = res; tx.onerror = () => rej(tx.error) })
 }, { key, value })
 const enter = async () => {
@@ -31,7 +31,7 @@ try {
   if (FIXTURE) await maybeLoadFixture(page)
   // AI Key/config（mock）
   await page.evaluate(async () => {
-    const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+    const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
     await new Promise((res, rej) => { const tx = db.transaction('settings', 'readwrite'); for (const [key, value] of Object.entries({ 'ai.baseUrl': 'https://api.deepseek.com', 'ai.apiKey': 'sk-TEST', 'ai.model': 'deepseek-chat' })) tx.objectStore('settings').put({ key, value, updatedAt: Date.now() }); tx.oncomplete = res; tx.onerror = () => rej(tx.error) })
   })
   await enter()
@@ -112,7 +112,7 @@ try {
   await page.screenshot({ path: join(OUT, '35-rare-shown-390.png') }).catch(() => {})
   // task-209 ⑦：先把带 AI 应用后的状态复位为「1 rare c + 1 nc c」，隔离验证阶段3
   const resetInfo = await page.evaluate(async () => {
-    const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+    const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
     const w = await new Promise((res) => { const r = db.transaction('words', 'readonly').objectStore('words').get('kaoyan-2027-dagang:denounce'); r.onsuccess = () => res(r.result) })
     if (!w?.meanings?.[0]?.id || !w?.meanings?.[1]?.id) return { ok: false }
     const rareMeaningIds = [w.meanings[0].id]

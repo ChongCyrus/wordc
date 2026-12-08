@@ -860,6 +860,35 @@ export function useStudySession(options?: {
     const wordId = current.word.wordId
     const coreOnly = loaded?.['memory.weightedCoreSenseOnly'] === true
     void (async () => {
+      /*
+       * 2026-12-08 用户报障：在注释面手动标记「不常考」后，不刷新直接点「加权记忆」，
+       * 那些已标记的含义仍会出现在记忆里。
+       *
+       * 根因：session.word.meanings 是在 loadWordAt 时按当时的 rare 快照过滤出来的，
+       * 手动标记只更新了页面级 rareMeaningIds 状态，**没有回写 session**；
+       * openWeightedNow 直接复用 current.word，于是用的是过滤前的旧列表。
+       *
+       * 修复：进入加权记忆前按 DB 里最新的 rareMeaningIds 重新过滤一次含义，
+       * 并写回 session（后续阶段都用这份过滤后的列表）。
+       */
+      try {
+        const freshWord = await getWord(wordId)
+        if (freshWord) {
+          const hideRare = (await getSettings())['study.hideRareMeanings'] !== false
+          // freshWord.meanings 是 Word 层类型；按 id 过滤后映射回会话含义结构
+          const keepIds = new Set(
+            meaningsForMemory(freshWord.meanings, freshWord.rareMeaningIds, hideRare).map((m) => m.id),
+          )
+          const filtered = current.word.meanings.filter((m) => keepIds.has(m.meaningId))
+          if (filtered.length > 0 && filtered.length !== current.word.meanings.length) {
+            const rebuilt = { ...current, word: { ...current.word, meanings: filtered } }
+            sessionRef.current = rebuilt
+            setSessionState(rebuilt)
+          }
+        }
+      } catch {
+        /* 读失败则沿用旧列表，不阻塞进入记忆 */
+      }
       // 冷启动 fallback：settingsRef 可能尚未就绪，直接读 DB 最新设置，避免 reload 后退化普通加权
       let effectiveCoreOnly = coreOnly
       try {

@@ -119,7 +119,7 @@ interface DraftAppendBuild {
   done: number
 }
 
-/** 追加的纯计算部分：sqlite / idb 两条路径共用，保证落库内容与最终状态一致 */
+/** 追加的纯计算部分：sqlite / idb 两条路径共用，保证落库内容与最终状态完全一致 */
 function buildDraftAppend(
   pack: PackRecord,
   existing: readonly PackItemRecord[],

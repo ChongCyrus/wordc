@@ -9,7 +9,7 @@ await mkdir(OUT, { recursive: true })
 const { page, close } = await launch(); const errors = watchErrors(page)
 if (FIXTURE) await page.route('**/packs/**', (r) => r.abort())
 const seed = () => page.evaluate(async () => {
-  const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+  const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
   const now = Date.now()
   const jobs = [
     { id: 'qa_job_failed', name: 'QA失败任务', kind: 'examples', source: 'deck', cursor: 3, targetTotal: 10, results: [], failed: [{ message: 'mock fail' }], budget: { spentYuan: 0.12, maxCostPerRun: 3 }, concurrency: 2, status: 'paused', error: 'mock error', createdAt: now - 3000, updatedAt: now - 2000 },

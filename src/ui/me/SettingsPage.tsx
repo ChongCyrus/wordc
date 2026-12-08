@@ -439,6 +439,18 @@ export default function SettingsPage() {
             />
           }
         />
+        {/* 2026-12-08：w-c 页侧边「增加不熟悉度」按钮开关 */}
+        <SettingRow
+          label="显示「增加不熟悉度」按钮"
+          hint="w-c 记忆页右侧显示按钮；点击等价于在注释面点该含义行（不熟悉度 +1）"
+          control={
+            <Switch
+              label="显示增加不熟悉度按钮"
+              checked={s['memory.showFamiliarityButton'] === true}
+              onChange={(checked) => void patch({ 'memory.showFamiliarityButton': checked })}
+            />
+          }
+        />
         <SettingRow
           label="记忆模式"
           hint="默认按顺序；随机从未满含义中挑"

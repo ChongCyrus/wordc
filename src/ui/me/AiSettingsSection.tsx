@@ -27,13 +27,17 @@ export interface AiSettingsFormValue {
   pregenBudget: number
   /** 兼容模式：false 时不发 response_format（部分免费模型不支持） */
   jsonMode: boolean
-  /** 2026-12-08：思考强度（default=由服务端决定，DeepSeek 当前默认开启 effort=high） */
+  /** 2026-12-08：思考强度（default=不发参数；仅部分模型支持，不支持时自动忽略） */
   thinking?: 'default' | 'off' | 'low' | 'high' | 'max'
+  /** 2026-12-08：AI 请求超时（毫秒）；复杂任务/高思考强度需要更大值 */
+  timeoutMs?: number
 }
 
 export interface AiSettingsFormProps {
   value: AiSettingsFormValue
   onChange: (patch: Partial<AiSettingsFormValue>) => void
+  /** 文本类字段（baseUrl / model）失焦时统一保存，避免逐字符 reload 打断输入法 */
+  onCommitTextFields?: () => void
   /** 保存密钥（session 模式只在内存） */
   onSaveKey: (key: string) => void
   onClearKey: () => void
@@ -55,6 +59,7 @@ export interface AiSettingsFormProps {
 export function AiSettingsForm({
   value,
   onChange,
+  onCommitTextFields,
   onSaveKey,
   onClearKey,
   onToggleEnabled,
@@ -117,6 +122,7 @@ export function AiSettingsForm({
             aria-label="AI baseURL"
             value={value.baseUrl}
             onChange={(event) => onChange({ baseUrl: event.target.value })}
+            onBlur={() => onCommitTextFields?.()}
             disabled={saving}
           />
         </label>
@@ -131,6 +137,7 @@ export function AiSettingsForm({
             aria-label="AI 模型"
             value={value.model}
             onChange={(event) => onChange({ model: event.target.value })}
+            onBlur={() => onCommitTextFields?.()}
             disabled={saving}
           />
         </label>
@@ -139,7 +146,8 @@ export function AiSettingsForm({
           <span className="mm-row-main">
             <span className="mm-row-title">思考强度</span>
             <span className="mm-row-sub">
-              默认=由服务端决定（DeepSeek 当前默认开启、强度 high）；关闭更快更省但判断类任务更容易漏
+              默认=不发思考参数（最稳）。仅 deepseek-v4-pro / deepseek-flash / reasoner 支持；
+              当前模型不支持时会自动忽略此项。标记不常考这类判断任务建议选 high。
             </span>
           </span>
           <select
@@ -281,6 +289,22 @@ export function AiSettingsForm({
             disabled={saving}
           />
         </label>
+        <label className="mm-row">
+          <span className="mm-row-main">
+            <span className="mm-row-title">请求超时</span>
+            <span className="mm-row-sub">
+              秒（10–600）。复杂任务或思考强度高时容易超时，可调大；单次最长等这么久
+            </span>
+          </span>
+          <NumberDraftInput
+            className="mm-input"
+            min={10}
+            max={600}
+            value={Math.round((value.timeoutMs ?? 60_000) / 1000)}
+            onCommit={(next) => onChange({ timeoutMs: Math.max(10, Math.min(600, next)) * 1000 })}
+            disabled={saving}
+          />
+        </label>
       </div>
       <div className="mm-caption">
         隐私：API Key 只保存在本机（或本次会话内存），<strong>不会导出/不上传/不写日志</strong>；
@@ -304,6 +328,7 @@ function toFormValue(state: AiSettingsState): AiSettingsFormValue {
     pregenBudget: state.pregenBudget,
     jsonMode: (config as { jsonMode?: boolean }).jsonMode ?? true,
     thinking: (config as { thinking?: AiSettingsFormValue['thinking'] }).thinking ?? 'default',
+    timeoutMs: config.timeoutMs ?? 60_000,
   }
 }
 
@@ -348,6 +373,54 @@ export function AiSettingsSection() {
     void savePatch({ apiKey: key }, { keyStorage: form.keyStorage })
   }
 
+  /**
+   * 2026-12-08 修复 v2：provider / baseUrl / model / thinking 需要落库，
+   * 但**不能每次按键都保存**。
+   *
+   * 事故：v1 实现里每输入一个字符就 savePatch → reload() → setForm(新对象)
+   * → 输入框 DOM 被重渲染替换 → 输入法失焦、键盘自动收起（用户无法输入）。
+   *
+   * 现在分两条路径：
+   * - 选择类字段（provider / thinking）：值只在点选时变一次，直接保存
+   * - 文本类字段（baseUrl / model）：只更新本地 state；
+   *   由输入框的 onBlur 触发 commitTextFields 统一保存
+   */
+  /**
+   * 选择类/数值类字段的统一保存（文本类走 commitTextFields）。
+   *
+   * 2026-12-08 二次修复：原来这里**逐字段手写 if**，加 timeoutMs 时漏了，
+   * 导致「请求超时」设置不保存。现改为按 AiConfig 的键**通用映射**，
+   * 新增字段只要在 AiConfig 里同名就会自动落库，避免同类遗漏。
+   */
+  const PERSIST_KEYS = ['provider', 'thinking', 'timeoutMs', 'maxCostPerRun', 'pregenBudget', 'keyStorage'] as const
+  const handleFieldChange = (patch: Partial<AiSettingsFormValue>) => {
+    setForm((prev) => (prev ? { ...prev, ...patch } : prev))
+    const configPatch: Record<string, unknown> = {}
+    for (const key of PERSIST_KEYS) {
+      if (!(key in patch)) continue
+      const value = (patch as Record<string, unknown>)[key]
+      if (value === undefined) continue
+      // thinking 的 'default' 语义 = 不写该字段（由服务端默认）
+      configPatch[key] = key === 'thinking' && value === 'default' ? undefined : value
+    }
+    if (Object.keys(configPatch).length === 0) return
+    // pregenBudget / keyStorage 属于 extra 参数，不走 config
+    const { pregenBudget, keyStorage, ...rest } = configPatch
+    void savePatch(rest as Partial<AiConfig>, {
+      ...(typeof pregenBudget === 'number' ? { pregenBudget } : {}),
+      ...(keyStorage === 'persistent' || keyStorage === 'session' ? { keyStorage } : {}),
+    })
+  }
+
+  /** 文本类字段在失焦时统一保存（避免逐字符 reload 打断输入法） */
+  const commitTextFields = () => {
+    if (!form) return
+    const configPatch: Partial<AiConfig> = {}
+    if (form.baseUrl) configPatch.baseUrl = form.baseUrl
+    if (form.model) configPatch.model = form.model
+    if (Object.keys(configPatch).length > 0) void savePatch(configPatch)
+  }
+
   const handleClearKey = () => {
     void (async () => {
       setSaving(true)
@@ -389,7 +462,8 @@ export function AiSettingsSection() {
   return (
     <AiSettingsForm
       value={form}
-      onChange={(patch) => setForm((prev) => (prev ? { ...prev, ...patch } : prev))}
+      onChange={handleFieldChange}
+      onCommitTextFields={commitTextFields}
       onSaveKey={handleSaveKey}
       onClearKey={handleClearKey}
       onToggleEnabled={(enabled) => void savePatch({}, { enabled })}

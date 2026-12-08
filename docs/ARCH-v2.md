@@ -319,7 +319,7 @@ task-30 必须在 task-27 与 task-29 之后（同文件 `src/ui/study/**` 串�
    `dailyGoal=9999`；跨天（mock 日期）重建。
 3. **迁移**：真实 v1 备份库（QA 先用旧版造数据）→ 升级 → 对比 states/reviewLogs 行数与关键字段。
 4. **手机/APK**：0.1.3 APK 覆盖安装 0.1.2 → 学习数据仍在 → 完成一轮（AC4 手势在真机）→ 回退改判。
-5. **回归**：AC9 清单逐项（random 模式、记忆重开、含义拆分、词组、主题、导入导出、MaiMemo导入）。
+5. **回归**：AC9 清单逐项（random 模式、记忆重开、含义拆分、词组、主题、导入导出、墨墨导入）。
 
 ---
 
@@ -356,13 +356,13 @@ task-30 必须在 task-27 与 task-29 之后（同文件 `src/ui/study/**` 串�
 | **AC6** 设置项与进度模型 | 20 项读写/持久化/生效 + `progressModelMode` | `tests/data/settings.test.ts` + 手工：三个 v2 设置项行为；`dailyGoal` 边界 1/30/200/9999 通过，0/-1/小数/NaN 拒绝；`progressModelMode` 默认 `v2-levels`，切 `v1-20pp` 可回滚且不破坏数据 | 重启后保持；学习页实时生效（次日建队类除外） |
 | **AC7** 官方难度 d0 | 内置词库覆盖率与字段 | `tests/data/builtin.test.ts`：商业词表覆盖≥98%、大纲≥99%；难度∈[1,10]；dog/nose 与官方数据一致；未覆盖 fallback=5（`difficulty == null`） | 全部通过；dataVersion 升级后老数据重种保留进度 |
 | **AC8** 同日回炉 | 同日第 2/3 次反馈 | `tests/core/schedule.test.ts`：同日 `longTermUpdate=false`、h/d/dueAt 不变；vague/forgot 每次 requeue；gap 4/8 可配 | 全部通过 |
-| **AC9** v1 功能不回归 | 已实现事实清单 | E2E/手工：random 模式（每次点击重选未满 c、必收敛）、记忆按钮可重复重开、含义拆分（商业词表 28759 义项、embrace 3 个 c）、词组显示（默认关）、主题/安全区、导入导出往返、MaiMemo导入 mock、不熟悉度 clicks/encounters | 逐项通过，无 P0/P1 回归 |
+| **AC9** v1 功能不回归 | 已实现事实清单 | E2E/手工：random 模式（每次点击重选未满 c、必收敛）、记忆按钮可重复重开、含义拆分（商业词表 28759 义项、embrace 3 个 c）、词组显示（默认关）、主题/安全区、导入导出往返、墨墨导入 mock、不熟悉度 clicks/encounters | 逐项通过，无 P0/P1 回归 |
 | **AC10** 迁移与兼容 | v1 库升级 v2 + 迁移包 | `tests/data/migration.test.ts`（fake-indexeddb）：v1 fixture → 打开 v2 → 各表行数不变、新字段默认值正确、plans 空、meta.schemaVersion=2；二次打开幂等；坏行不崩溃（warning+保留） | 全部通过；迁移失败走「保留原库+提示导出」路径（mock 抛出） |
 
 ### 10.2 v1→v2 迁移专项（必测）
 
 1. 用旧版（v1 代码或 fixture）造真实数据：≥2 个词库、≥200 条 states、≥500 条 reviewLogs、全部 15 项 settings；
-2. 升级到 v2 后对比：`decks/words/states/reviewLogs/settings` 行数一致；`states.todayProgress=0`、
+2. 升级到 v2 后对比：`decks/words/states/reviewLogs/settings` 行数完全一致；`states.todayProgress=0`、
    `plans` 表存在且为空；`meta.schemaVersion=2`；旧日志读 `corrected=false`、旧 states 读 `todayProgress=0`；
 3. 二次打开不重复 upgrade、不重复重种（内置词库 manifest 版本未变时）；
 4. 迁移失败注入（如 QuotaExceeded）：UI 提示「数据升级失败，已保留原库，请先导出备份」，原库行数不变；

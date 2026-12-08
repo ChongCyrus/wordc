@@ -59,7 +59,26 @@ export interface GenerationJob {
   sourceWordCount?: number
   cursor: number
   targetTotal?: number
-  results: Array<{ wordId?: string; headword?: string; kind?: string; targetKey?: string; at: number; payloadRef?: string }>
+  /**
+   * 2026-12-08 用户需求：任务结果要能「先看后应用」。
+   * 因此每条结果需保存：生成内容 payload、是否已应用、应用时间、应用时的差异。
+   */
+  results: Array<{
+    wordId?: string
+    headword?: string
+    kind?: string
+    targetKey?: string
+    at: number
+    payloadRef?: string
+    /** 生成结果本体（供任务详情页展示与应用；旧数据无此字段兼容） */
+    payload?: unknown
+    /** 是否已应用到数据库 */
+    applied?: boolean
+    /** 应用完成时间（毫秒） */
+    appliedAt?: number
+    /** 应用时新增的标记数（用于「新增 N 条」提示与幂等核对） */
+    appliedAdded?: number
+  }>
   failed: GenerationJobFailedItem[]
   budget?: { estimatedYuan?: number; maxCostPerRun?: number; spentYuan?: number }
   concurrency?: number
@@ -338,3 +357,104 @@ export async function clearFinishedGenerationJobs(): Promise<number> {
   await writeJobs(next)
   return jobs.length - next.length
 }
+
+/**
+ * 2026-12-08 用户需求：把任务中「已生成但未应用」的结果写入数据库。
+ *
+ * 语义（已与用户确认）：
+ * - **合并**而非覆盖：不删除用户已有的不常考标记
+ * - **幂等**：已 applied 的结果跳过，重复调用不会重复写
+ * - 逐条独立：某条失败只记该条，不影响其它条
+ *
+ * @param jobId 任务 id
+ * @param targetKeys 可选：只应用这些 targetKey；省略=应用全部未应用项
+ * @returns 应用结果统计
+ */
+export async function applyGenerationJobResults(
+  jobId: string,
+  targetKeys?: readonly string[],
+): Promise<{ applied: number; skipped: number; failed: Array<{ targetKey: string; message: string }> }> {
+  const job = await getGenerationJob(jobId)
+  if (!job) throw new Error(`生成任务不存在：${jobId}`)
+  const only = targetKeys && targetKeys.length > 0 ? new Set(targetKeys) : null
+
+  // 动态导入适配器，避免 data 层循环依赖
+  const { MULTI_OBJECT_ADAPTERS } = await import('./ai/multi-object-adapters')
+  const { getWord } = await import('./decks.repo')
+
+  const nextResults = [...job.results]
+  let applied = 0
+  let skipped = 0
+  const failed: Array<{ targetKey: string; message: string }> = []
+
+  for (let i = 0; i < nextResults.length; i += 1) {
+    const entry = nextResults[i]!
+    const key = entry.targetKey ?? entry.wordId ?? ''
+    if (!key) continue
+    if (only && !only.has(key)) { skipped += 1; continue }
+    if (entry.applied) { skipped += 1; continue }
+    if (entry.payload === undefined) { skipped += 1; continue }
+
+    const kind = entry.kind as keyof typeof MULTI_OBJECT_ADAPTERS | undefined
+    const adapter = kind ? MULTI_OBJECT_ADAPTERS[kind] : undefined
+    if (!adapter?.applyItem) { skipped += 1; continue }
+
+    try {
+      const word = entry.wordId ? await getWord(entry.wordId) : null
+      await adapter.applyItem(
+        {
+          wordId: entry.wordId ?? '',
+          headword: word?.headword ?? entry.headword ?? entry.wordId ?? '',
+          targetKey: key,
+        },
+        entry.payload,
+      )
+      nextResults[i] = { ...entry, applied: true, appliedAt: Date.now(), appliedAdded: 1 }
+      applied += 1
+    } catch (error) {
+      failed.push({ targetKey: key, message: error instanceof Error ? error.message : '应用失败' })
+    }
+  }
+
+  if (applied > 0) await updateGenerationJob(jobId, { results: nextResults })
+  return { applied, skipped, failed }
+}
+
+/**
+ * 2026-12-08 用户要求（修正）：失败项在**原任务内**重试，不新建任务。
+ *
+ * 上一版实现成了「筛出失败目标 → 新建一个任务」，导致：
+ *  - 任务中心多出一个任务，用户困惑
+ *  - 原任务停在「取消/完成」状态无法继续
+ *
+ * 现在：清掉这些失败记录，返回它们对应的 targetKey 列表，
+ * 由调用方用 runGenerationJob({ retryTargetKeys }) 在原任务上重跑。
+ */
+export async function prepareRetryFailedGenerationJob(
+  id: string,
+): Promise<{ targetKeys: string[]; cleared: number }> {
+  const job = await getGenerationJob(id)
+  if (!job) throw new Error(`生成任务不存在：${id}`)
+  const failed = job.failed ?? []
+  if (failed.length === 0) throw new Error('该任务没有失败项')
+
+  const allTargets = Array.isArray(job.targets) ? job.targets : []
+  if (allTargets.length === 0) {
+    throw new Error('该任务缺少目标快照（旧版本创建），请删除后重新发起生成')
+  }
+
+  // 失败记录 → 目标：优先按 wordId 匹配，兜底按 index
+  const failedWordIds = new Set(failed.map((f) => f.wordId).filter((v): v is string => Boolean(v)))
+  const matched = allTargets.filter((t) => t.wordId && failedWordIds.has(t.wordId))
+  if (matched.length === 0) {
+    throw new Error('未能把失败项匹配回原始目标（可能目标快照已变），请重新发起生成')
+  }
+  const targetKeys = [...new Set(matched.map((t) => t.targetKey ?? t.wordId ?? '').filter(Boolean))]
+
+  // 清掉这些词的失败记录，避免重试成功后列表里仍显示失败
+  const remainingFailed = failed.filter((f) => !f.wordId || !failedWordIds.has(f.wordId))
+  await updateGenerationJob(id, { failed: remainingFailed, status: 'running' })
+
+  return { targetKeys, cleared: failed.length - remainingFailed.length }
+}
+

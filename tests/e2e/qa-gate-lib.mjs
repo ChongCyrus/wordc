@@ -164,7 +164,7 @@ export async function swipePanelFrom(page, xFraction, dx = -160) {
 export async function resetTodayPlan(page) {
   const changed = await page.evaluate(async () => {
     const open = () => new Promise((resolve, reject) => {
-      const req = indexedDB.open('wordc')
+      const req = indexedDB.open('momo-reword')
       req.onsuccess = () => resolve(req.result)
       req.onerror = () => reject(req.error)
     })
@@ -242,7 +242,7 @@ export async function waitDeckSeed(page, timeout = 60_000) {
   while (Date.now() < deadline) {
     const ready = await page.evaluate(async () => {
       try {
-        const db = await new Promise((resolve, reject) => { const r = indexedDB.open('wordc'); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error) })
+        const db = await new Promise((resolve, reject) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error) })
         const count = (store) => new Promise((resolve) => { const r = db.transaction(store, 'readonly').objectStore(store).count(); r.onsuccess = () => resolve(r.result); r.onerror = () => resolve(0) })
         return (await count('decks')) >= 1 && (await count('words')) >= 1
       } catch { return false }

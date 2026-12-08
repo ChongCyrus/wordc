@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""零依赖静态服务器 —— MaiMemo背单词 PWA 本地运行用。
+"""零依赖静态服务器 —— 墨墨背单词 PWA 本地运行用。
 
 用途：把 vite 构建产物 dist/ 以 HTTP 方式服务给手机 Chrome，
 使其满足 PWA 安装条件（http://127.0.0.1 属于「潜在可信来源」，
@@ -114,7 +114,7 @@ def port_available(host: str, port: int) -> bool:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="MaiMemo背单词 PWA 本地静态服务器")
+    parser = argparse.ArgumentParser(description="墨墨背单词 PWA 本地静态服务器")
     parser.add_argument("--dir", default="dist", help="静态文件目录（默认 ./dist）")
     parser.add_argument("--host", default="127.0.0.1", help="监听地址（默认 127.0.0.1；局域网用 0.0.0.0）")
     parser.add_argument("--port", type=int, default=4173, help="端口（默认 4173）")
@@ -142,7 +142,7 @@ def main() -> int:
     server.daemon_threads = True
 
     print("=" * 56)
-    print("  MaiMemo背单词 PWA · 本地服务已启动")
+    print("  墨墨背单词 PWA · 本地服务已启动")
     print(f"  目录：{root}")
     print(f"  手机浏览器打开：http://127.0.0.1:{args.port}/")
     if args.host == "0.0.0.0":

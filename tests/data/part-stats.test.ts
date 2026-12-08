@@ -66,7 +66,7 @@ describe('0.9.0 · part stats', () => {
     expect(totals[prefixKey]).toBeGreaterThanOrEqual(1)
     expect(totals[rootKey]).toBeLessThanOrEqual(10)
     expect(await getPartTotals('missing', 3)).toEqual({})
-    // 0.9.0：与含义/本义同公式——weightedMemoryTotals(base, f, settings) 一致
+    // 0.9.0：与含义/本义同公式——weightedMemoryTotals(base, f, settings) 完全一致
     const settings = { minRepeats: 1, maxRepeats: 10, strength: 1 }
     const familiarityByKey = {
       [partStatKey('prefix', 'pan-')]: await getPartUnfamiliarity(word.id, PARTS[0]!),

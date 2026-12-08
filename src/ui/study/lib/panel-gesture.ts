@@ -172,7 +172,7 @@ export class StudyPanelGestureController {
     const wasOpen = env.isOpen || state.opened
 
     if (state.axis === 'horizontal' && wasOpen) {
-      // task-190 修正：短滑/长滑一致——raw>0 松手保持当前宽度（10% 就是 10%，不吸附 30）；
+      // task-190 修正：短滑/长滑完全一致——raw>0 松手保持当前宽度（10% 就是 10%，不吸附 30）；
       // 右滑只有 raw<=0 才关闭；上限 75 夹紧。
       if (raw <= 0) {
         effects.push({ type: 'close' })

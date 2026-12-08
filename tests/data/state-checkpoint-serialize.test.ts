@@ -5,7 +5,7 @@
  *        → 同一份数据序列化两次（5528 states 时各 ~135ms，白扔一次）。
  * 新实现：只序列化 payload 一次，checksum 按 key 字母序恒排最前，直接字符串前插。
  *
- * 本测试锁定：新旧两种方式产出的 text **一致**（否则 checksum 校验会全部失效）。
+ * 本测试锁定：新旧两种方式产出的 text **完全一致**（否则 checksum 校验会全部失效）。
  */
 import { describe, expect, it } from 'vitest'
 import { stableStringify } from '../../src/data/checksum'
@@ -38,7 +38,7 @@ function makePayload(stateCount: number) {
   }
 }
 
-describe('buildStateCheckpoint 序列化：新旧方式必须一致', () => {
+describe('buildStateCheckpoint 序列化：新旧方式必须完全一致', () => {
   for (const n of [0, 1, 10, 500, 3000]) {
     it(`${n} 条 states 时 text 逐字节相同`, () => {
       const payload = makePayload(n)

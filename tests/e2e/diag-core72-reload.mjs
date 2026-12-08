@@ -14,7 +14,7 @@ try {
   await maybeLoadFixture(page)
   await page.evaluate(async ({ wordId, label }) => {
     const db = await new Promise((res, rej) => {
-      const r = indexedDB.open('wordc')
+      const r = indexedDB.open('momo-reword')
       r.onsuccess = () => res(r.result)
       r.onerror = () => rej(r.error)
     })
@@ -45,7 +45,7 @@ try {
 
   const dbDump = await page.evaluate(async (wordId) => {
     const db = await new Promise((res, rej) => {
-      const r = indexedDB.open('wordc')
+      const r = indexedDB.open('momo-reword')
       r.onsuccess = () => res(r.result)
       r.onerror = () => rej(r.error)
     })
@@ -79,7 +79,7 @@ try {
   // 0.3.72：确保 reload 后仍落在 denounce（plan.index 可能已推进到其它词）
   await page.evaluate(async (wordId) => {
     const db = await new Promise((res, rej) => {
-      const r = indexedDB.open('wordc')
+      const r = indexedDB.open('momo-reword')
       r.onsuccess = () => res(r.result)
       r.onerror = () => rej(r.error)
     })

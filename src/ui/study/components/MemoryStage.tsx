@@ -36,6 +36,13 @@ export interface MemoryStageProps {
   coreSenseOverview?: string | null
   /** task-226：core-only 页右上固定「只记本义/AI 本义内容」时，提示右侧预留安全区 */
   hasTopControls?: boolean
+  /**
+   * 2026-12-08 用户需求：侧边「增加不熟悉度」按钮。
+   * 传入则显示（需同时由设置开关控制）；点击等价于在注释面点该含义行。
+   */
+  onMarkUnfamiliar?: () => void
+  /** 当前含义的不熟悉度文案（如 "3/10"），用于按钮副标题 */
+  familiarityLabel?: string
   coreSenseExamples?: Array<{ en: string; cn: string }>
   /** task-283：词根词缀词源（w-c 简洁显示，含义必显示） */
   rootEtymology?: {
@@ -96,6 +103,8 @@ export function MemoryStage({
   coreSenseGloss = null,
   coreSenseOverview = null,
   hasTopControls = false,
+  onMarkUnfamiliar,
+  familiarityLabel,
   coreSenseExamples = [],
   rootEtymology = null,
   familiarity,
@@ -136,6 +145,22 @@ export function MemoryStage({
     <div
       className={`memory-stage${isNc ? ' is-nc' : ''}${hasTopControls ? ' memory-stage--with-top-controls' : ''} memory-stage--${memoryPhase}`}
     >
+      {onMarkUnfamiliar ? (
+        <button
+          type="button"
+          className="wc-familiarity-btn"
+          aria-label="增加不熟悉度"
+          data-testid="wc-familiarity-btn"
+          onClick={(event) => {
+            // 阻止冒泡：避免触发整屏点击计数
+            event.stopPropagation()
+            onMarkUnfamiliar()
+          }}
+        >
+          <span className="wc-familiarity-btn__label">增加不熟悉度</span>
+          {familiarityLabel ? <span className="wc-familiarity-btn__sub">{familiarityLabel}</span> : null}
+        </button>
+      ) : null}
       {showCardMeaning ? (
       <div
         className={`wc-memory-reminder${hasTopControls ? ' wc-memory-reminder--with-controls' : ''}`}

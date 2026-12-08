@@ -25,7 +25,7 @@ MM-5 的间隔/进度由服务端计算，未公开任何内部参数。
 | 长期间隔天数（days） | 官方 MM-5 数值**不可得**：用公开 DHP 族公式 + 官方难度数据逼近 | AC2 基准表（±1 天） |
 | 词难度 d0 | 官方公开难度数据（Dataverse 17,043 词，覆盖率 99%） | AC7 |
 
-**禁止**在任何文档/UI/汇报中声称「与MaiMemo App 逐词复习时间一致」；统一表述为
+**禁止**在任何文档/UI/汇报中声称「与墨墨 App 逐词复习时间完全一致」；统一表述为
 「**同源 MM/DHP 调度 + 官方公开难度数据；交互文案按官方前端规则复刻**」。
 
 ---
@@ -303,7 +303,7 @@ export interface DailyPlan {
 | `study.allowVagueComplete` | boolean | **false** | — | 官方「允许模糊完成复习」；false=模糊持续回炉到认识（进度封顶 80%） |
 | **`study.newWordOrder`** | `'order'` \| `'random'` | **`'random'`**（用户拍板） | 二选一，非法值回退 random | 新词顺序：词库顺序 / 随机乱序。**当天计划建队后顺序固定**（plan 稳定种子 `fnv1a32(planId#wordId)`，非 Fisher-Yates）；改学习量保持同一序列前缀（30→50 不变），次日/新计划生效 |
 | **`memory.showPhrases`** | boolean | **true**（用户要求，覆盖 v1 的 false/D47） | — | w-c 页词组显示；仍只显示当前 c 且 `meaningId` 有归属的词组，注释面显示全部 |
-| **`study.dailyReviewCap`** | number | **0** | **0–9999 整数**（strict；0=不限） | 每日复习上限：建 plan 时按遗忘程度排序取前 cap 个入队，其余顺延；`DailyQueue.dueTotal` 保留全部到期数（首页可显示 backlog），新学预算 = max(0, goal−实际入队复习数)；cap 在**建 plan 时快照**到 `meta:plan.reviewCap`，改设置不影响当天已有 plan、次日生效；cap=0 与旧行为一致 |
+| **`study.dailyReviewCap`** | number | **0** | **0–9999 整数**（strict；0=不限） | 每日复习上限：建 plan 时按遗忘程度排序取前 cap 个入队，其余顺延；`DailyQueue.dueTotal` 保留全部到期数（首页可显示 backlog），新学预算 = max(0, goal−实际入队复习数)；cap 在**建 plan 时快照**到 `meta:plan.reviewCap`，改设置不影响当天已有 plan、次日生效；cap=0 与旧行为完全一致 |
 > **队列口径（task-51，务必区分）**：`pickQueue()` 返回的 `dueCount` = **今日实际入队复习数**（受 `reviewCap` 限制）；
 > `dueTotal` = **全部到期数**（必填字段，新增）；`HomeStudyData.dueCount` 仍 = **全部到期**（数据层单独统计），
 > 积压量用 `reviewBacklog`；首页「待复习」KPI 用全部到期，`/today` 复习分区用入队数（`breakdown.review.planned`）。
@@ -439,7 +439,7 @@ export function pickQueue(states: WordState[], opts: QueueOptions): DailyQueue;
 
 - 单测（AC3）：`due=100, goal=30` → `reviewQueue=100, newQueue=0, totalPlanned=100`；
   `due=10, goal=30` → `review=10, new=20`；`due=0, goal=30` → `review=0, new=30`；
-  **reviewCap=20、due=100、goal=30** → `review=20, new=10, dueCount=20, dueTotal=100`；**reviewCap=0/缺省与旧行为一致**。
+  **reviewCap=20、due=100、goal=30** → `review=20, new=10, dueCount=20, dueTotal=100`；**reviewCap=0/缺省与旧行为完全一致**。
 - **首页与学习页共用同一份 plan**（§6），不再每次进入重新 `getTodayQueue()`。
 
 ---
@@ -717,7 +717,7 @@ M7 验收          QA：AC1–AC10 + E2E；Lead 手机走查
 | 20 | 进度模型只有 20pp 一套 | **5 档状态机（默认启用）**：L1a/L1b/L2/L3/L4 档位表 + 转移表 + `canFinishMode='table'`；未观测转移标 `inferred`；`v1-20pp` 保留回滚 | Lead 实机 face/cat/yellow + research 04 §15 + dev-algo 实现 |
 
 **保留的 v1 事实（不得回退）**：random 模式新语义、「记忆」可重复重开、含义语义拆分（28759 义项）、
-词组数据（默认关）、不熟悉度公式、主题/安全区、PWA/APK 交付、导入导出、MaiMemo导入通道。
+词组数据（默认关）、不熟悉度公式、主题/安全区、PWA/APK 交付、导入导出、墨墨导入通道。
 
 ---
 

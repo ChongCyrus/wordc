@@ -15,7 +15,7 @@ page.on('crash', () => result.errors.push('page-crash'))
 
 async function readCounts() {
   return page.evaluate(async () => {
-    const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+    const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
     const c = (s) => new Promise((res) => { const r = db.transaction(s, 'readonly').objectStore(s).count(); r.onsuccess = () => res(r.result) })
     const plans = await new Promise((res) => { const q = db.transaction('plans', 'readonly').objectStore('plans').getAll(); q.onsuccess = () => res(q.result) })
     const logs = await new Promise((res) => { const q = db.transaction('reviewLogs', 'readonly').objectStore('reviewLogs').getAll(); q.onsuccess = () => res(q.result) })
@@ -30,7 +30,7 @@ try {
   await waitHome(page, 120000)
   // 预设 10 词今日计划（取当前词库前 10 个词；只用于 QA fixture）
   const planInfo = await page.evaluate(async () => {
-    const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+    const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
     const words = await new Promise((res) => { const q = db.transaction('words', 'readonly').objectStore('words').limit(20).getAll(); q.onsuccess = () => res(q.result) })
     const deckId = words[0]?.deckId ?? 'kaoyan-2027-dagang'
     const ids = words.slice(0, 10).map((w) => w.id)

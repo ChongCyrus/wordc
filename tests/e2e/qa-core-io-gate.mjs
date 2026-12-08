@@ -23,7 +23,7 @@ try {
   const exportDlg = page.getByRole('dialog', { name: '导出本义助记' }).first()
   await exportDlg.waitFor({ state: 'visible', timeout: 5000 })
   await page.waitForTimeout(2000)
-  const dbg = await page.evaluate(async () => { const db = await new Promise((res, rej) => { const r = indexedDB.open('wordc'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) }); const count = await new Promise((res) => { const r = db.transaction('words', 'readonly').objectStore('words').count(); r.onsuccess = () => res(r.result) }); return { words: count, text: document.body.innerText.replace(/\s+/g, ' ').slice(-200) } })
+  const dbg = await page.evaluate(async () => { const db = await new Promise((res, rej) => { const r = indexedDB.open('momo-reword'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) }); const count = await new Promise((res) => { const r = db.transaction('words', 'readonly').objectStore('words').count(); r.onsuccess = () => res(r.result) }); return { words: count, text: document.body.innerText.replace(/\s+/g, ' ').slice(-200) } })
   record('exportDebug', dbg)
   await page.waitForFunction(() => /词数 \d+/.test(document.body.innerText), null, { timeout: 90000 })
   const scope = await exportDlg.evaluate((d) => ({

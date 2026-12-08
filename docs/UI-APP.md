@@ -12,7 +12,7 @@
 |---|---|---|---|
 | `/` | `src/ui/home/HomePage.tsx` | ✅ 首页 | 今日任务仪表盘（D19）+ **6 态「开始/继续学习」**（SPEC-v2 §6.2，task-30） |
 | `/study` | `src/ui/study/StudyPage.tsx` | ❌（沉浸式全屏） | 学习三态（task-9） |
-| `/decks` | `src/ui/decks/DecksPage.tsx` | ✅ 词库 | 词库列表/新建/重命名/删除/导入/MaiMemo导入 |
+| `/decks` | `src/ui/decks/DecksPage.tsx` | ✅ 词库 | 词库列表/新建/重命名/删除/导入/墨墨导入 |
 | `/decks/:deckId` | `src/ui/decks/DeckDetailPage.tsx` | ❌（二级页） | 单词列表 + 搜索 + 筛选 + 增删改 |
 | `/today` | `src/ui/today/TodayPage.tsx` | ❌（从首页「查看今日单词」进入） | 今日单词：复习/新学分区、planned/learned、评分/未学/加学/回炉标签、单词详情（task-50） |
 | `/stats` | `src/ui/stats/StatsPage.tsx` | ✅ 统计 | 概览/反馈分布/14 天柱状图/不熟悉度 Top5 |
@@ -52,7 +52,7 @@
 | `theme.tsx` | 外观渲染通道：settings 表 → `data-theme` / `--mm-font-scale` / `data-reduce-motion` / `<meta theme-color>` |
 | `toast.tsx` | 全局轻提示（`useToast()`：`show/error/success`，1.6s 自动消失） |
 | `providers.tsx` | ThemeProvider + ToastProvider |
-| `styles/tokens.css` | MaiMemo风设计 token（浅色 + 深色；**唯一一套主题变量**） |
+| `styles/tokens.css` | 墨墨风设计 token（浅色 + 深色；**唯一一套主题变量**） |
 | `styles/global.css` | 基础样式 + 外壳 + 通用组件样式（全部引用 `--mm-*`） |
 | `hooks/` | 共享数据 hooks（见 §2） |
 | `utils/files.ts` | 下载/读取文件、时间格式化 |
@@ -107,7 +107,7 @@
   - `err:` 原样提示（Android 9 及以下首次导出会提示「需要存储权限」，授权后再点一次即成功）。
   - 导出文件名统一带日期：`背单词-学习进度-YYYY-MM-DD.migration.json`、`词库名-YYYY-MM-DD.deck.json`。
 - **导入统一走 `pickTextFile(accept)`**：标准 `<input type="file">` + `FileReader`（APK 由壳的 `onShowFileChooser` 接管，不使用 `showOpenFilePicker`/File System Access API）。
-- **覆盖入口**：词库页（导出词库 / 导入词库 JSON/CSV / 从MaiMemo导入 + MaiMemo文件降级 JSON）、我的页（导出/导入学习进度）、设置页（导出/导入学习进度、Token/代理）。
+- **覆盖入口**：词库页（导出词库 / 导入词库 JSON/CSV / 从墨墨导入 + 墨墨文件降级 JSON）、我的页（导出/导入学习进度）、设置页（导出/导入学习进度、Token/代理）。
 - **版本**：`src/app/version.ts` = `APP_VERSION '0.2.8'`（与 package.json 一致）单一来源（关于页/我的页/设置页均引用；arch 打 APK 用同版本号；不在别处硬编码）。
 
 ## 2.3 每日学习量实时同步（task-35，修复「改设置后今日学习量不变」）
@@ -121,17 +121,17 @@
 - 学习页「当前/总数」来自 plan；学习页 ⋮ →「记忆设置」也可改学习量：重算后仅刷新 plan 数字，**不打断当前 w-c/注释面**（session 快照与已完成次数保留），返回后生效。
 - 新增：`src/app/hooks/useDailyGoal.ts`（`applyDailyGoalChange` / `buildGoalResyncMessage`）；`useStudySession.actions.refreshPlan()`。
 
-## 2.3 MaiMemo导入（APK 内置直连 / PWA 本地代理，task-39）
+## 2.3 墨墨导入（APK 内置直连 / PWA 本地代理，task-39）
 
-- 入口：词库页「从MaiMemo导入」、我的 →「从MaiMemo导入学习进度」（`/decks?maimemo=1` 自动打开弹层）。
+- 入口：词库页「从墨墨导入」、我的 →「从墨墨导入学习进度」（`/decks?maimemo=1` 自动打开弹层）。
 - **APK**（`window.MomoApi.isNativeApp()==='momo-apk'`，由 data 原生 HTTP 桥直连）：
   - 显示「内置直连（无需代理）」，**隐藏代理地址输入**（保留设置值，切回浏览器/PWA 仍可用）；
-  - Token 必填（MaiMemo App → 我的 → 更多设置 → 实验功能 → 开放 API 复制）；
+  - Token 必填（墨墨 App → 我的 → 更多设置 → 实验功能 → 开放 API 复制）；
   - 文案「进度只写本机，不上传」；错误不再提示 CORS/代理。
 - **浏览器/PWA**：显示代理地址输入 + 说明「需在本机运行 `node src/data/api/maimemo-proxy.mjs`」；未填代理时「开始导入」禁用并给明确提示（浏览器直连会被 CORS 拦截）。
 - 导入流程（task-40/41）：连接中 → **「正在扫描词库 X / Y（N%）· 预计剩余 s 秒 / 约 1 分钟」**（语义=已扫描词数/总词数，不是导入记录数）→ 结果摘要「匹配 N 词 · 未匹配 M 个 · 跳过 K 条 · 共 T 条记录 · 用时 s 秒」。
 - **可取消**：导入中按钮变「取消导入」，点击 `AbortController.abort()`；关闭弹层/离开页面也会 abort；`E_CANCELLED` 静默处理（提示「导入已取消（未写入任何数据）」，不弹错误）。
-- 失败按 `MaimemoError.code` 映射：`E_RATE_LIMITED`「MaiMemo接口限流：稍等 1–2 分钟」、`E_BAD_RESPONSE`「接口返回异常（可能忽略过滤参数）」、原生网络错误「网络失败或 Token 失效」、代理模式提示运行 proxy 脚本。导入前提示「按词库扫描，约需 1 分钟；期间可取消」。
+- 失败按 `MaimemoError.code` 映射：`E_RATE_LIMITED`「墨墨接口限流：稍等 1–2 分钟」、`E_BAD_RESPONSE`「接口返回异常（可能忽略过滤参数）」、原生网络错误「网络失败或 Token 失效」、代理模式提示运行 proxy 脚本。导入前提示「按词库扫描，约需 1 分钟；期间可取消」。
 - 实现：`src/app/hooks/useMaimemoTransport.ts`（纯函数 `resolveMaimemoTransport` / `describeMaimemoFailure` / `formatMaimemoSummary` / `hasNativeHttpBridge`）。
 
 ## 2.3.1 今日复习/新学拆分 + 今日单词页（task-50）
@@ -172,8 +172,8 @@
   - `vite.config.ts` PWA manifest：`name/short_name/description` 读 BRAND。
 - **公开版**：sanitize 只覆盖 `brand.ts`（WordC / com.wordc.app / 大纲词库），源码不改；`builtinDeckIds` 用 `readonly string[]` 避免类型收窄。
 - **测试**：`tests/ui/brand.test.ts`（5）断言字段结构/关系（`APP_NAME === BRAND.name`、导出目录、内置词库包含默认词库）、关于页渲染、index.html 占位符注入、源码无「WordC」硬编码（brand.ts 除外）。
-- **关于页第三方说明（task-57 尾）**：`BRAND.backgroundNote/deckNotice/affiliationNotice/tokenNotice` 为可选字段——私版提供完整「MaiMemo/商业词表」说明（输出逐字不变）；公开版 brand.ts 省略这些字段 → 回退通用文案（「数据来源与许可见 FEATURES-COMPLIANCE / THIRD-PARTY-NOTICES」「API Token…」），公开树 About 页不出现「MaiMemo/商业词表」。
-- **已知边界**：`src/data` 的 `GENERATOR`/`selectedDeckId` 默认值由 data 任务接管；`tools/apk/AndroidManifest.xml` label 私版保留（公开树不含 APK）；关于页「MaiMemo/商业词表」第三方说明文案未纳入品牌字段（公开版 sanitize 需另行处理）。
+- **关于页第三方说明（task-57 尾）**：`BRAND.backgroundNote/deckNotice/affiliationNotice/tokenNotice` 为可选字段——私版提供完整「墨墨/商业词表」说明（输出逐字不变）；公开版 brand.ts 省略这些字段 → 回退通用文案（「数据来源与许可见 FEATURES-COMPLIANCE / THIRD-PARTY-NOTICES」「API Token…」），公开树 About 页不出现「墨墨/商业词表」。
+- **已知边界**：`src/data` 的 `GENERATOR`/`selectedDeckId` 默认值由 data 任务接管；`tools/apk/AndroidManifest.xml` label 私版保留（公开树不含 APK）；关于页「墨墨/商业词表」第三方说明文案未纳入品牌字段（公开版 sanitize 需另行处理）。
 
 ## 2.5.1 长文本显示（task-105）
 
@@ -301,8 +301,8 @@
 | 10 | `app.fontScale` | 1.0 | 0.9–1.2 | Slider | 全局字号（`--mm-font-scale` 乘 token，实时） |
 | 11 | `app.theme` | `system` | system/light/dark | 分段 | `<html data-theme>` + meta theme-color（实时） |
 | 12 | `app.reduceMotion` | false | — | Switch | 动画时长 1ms（尊重系统偏好，实时） |
-| 13 | `data.maimemoToken` | `''` | ≤2048 | 行 → 密码弹层 | 仅本机存储；MaiMemo导入用；不进导出包 |
-| 14 | `data.proxyUrl` | `http://127.0.0.1:8787` | URL | 行 → 输入弹层 | MaiMemo API 代理（CORS） |
+| 13 | `data.maimemoToken` | `''` | ≤2048 | 行 → 密码弹层 | 仅本机存储；墨墨导入用；不进导出包 |
+| 14 | `data.proxyUrl` | `http://127.0.0.1:8787` | URL | 行 → 输入弹层 | 墨墨 API 代理（CORS） |
 | 15 | `data.selectedDeckId` | `kaoyan-2027-dagang` | 存在的 deck id | 行 → 跳词库页「设为在学」 | 首页/学习页当前词库（实时） |
 | 16 | `study.dailyReviewCap` | **0（不限）** | 0–9999 | 行 → 弹层（不限/50/100/200/自定义） | 每日自动入队的到期复习上限；超出部分不顺延修改 dueAt、明天自然再入队；今日新学预算 = 学习量 − 今日入队复习数 |
 | 17 | `study.newWordOrder` | **`random`**（用户拍板） | `order` / `random` | 分段「词库顺序 / 随机乱序」（默认选中随机乱序） | 新词顺序（默认随机乱序）；当天计划创建后顺序固定，改学习量保持同一随机序列（明天/新计划生效）。数据层 key 未落地时该行自动隐藏 |
@@ -329,7 +329,7 @@
 - [ ] 词库页显示「当前在学」卡 + 全部词库列表（词数/已学/到期）；右上 ＋ 新建词库 → 自动进入详情。
 - [ ] 词库行 ⋮：设为在学（首页当前词库随之变化）、重命名、导出词库（下载 .deck.json）、删除（二次确认）。
 - [ ] 词库详情：统计条（全部/已学/未学/进度）、分段筛选、搜索（英/中）、上滑加载更多；点单词 → 详情弹层（释义/例句/助记/编辑/删除）；右上 ＋ 添加单词（释义每行一条，支持 `vt. 释义` 词性前缀）。
-- [ ] 词库页「导入词库」：选 JSON/CSV → toast 显示导入结果；「从MaiMemo导入」弹层填写 Token/代理（当前 task-8 未完成，见 §6）。
+- [ ] 词库页「导入词库」：选 JSON/CSV → toast 显示导入结果；「从墨墨导入」弹层填写 Token/代理（当前 task-8 未完成，见 §6）。
 
 **C. 统计页**
 - [ ] 概览三数字（连续打卡/累计已学/今日已学）；今日反馈堆叠条 + 文字图例（认识/模糊/不认识）；近 14 天柱状图（悬停/长按可看柱值 title）；不熟悉度 Top5（词 + 释义 + 条 + 百分比）；复习压力（今日/明天/未来 7 天）。
@@ -346,11 +346,11 @@
 - [ ] 在学习页 ⋮ →「记忆设置」把学习量从 30 改到 40 → 当前 w-c/注释面状态不被打断；关闭弹层后顶部「当前/总数」与进度条已变。
 - [ ] **设置实时生效**：设置页改「记忆总次数 1」「显示词组开/关」「w-c 字号 1.4」「主题深色」→ 直接去学习页（不刷新）验证：w-c 显示 `0/1`、词组块显隐、字号变大、整页深色。
 - [ ] 清空全部数据 → 两次确认 → 清空后回首页，内置词库自动重新种入。
-- [ ] 关于页：版本号 **与 package.json 一致（当前 v0.2.8）**、「同源 MM/DHP 调度模型」说明（D11）、词库版权声明（D30：版权归原书/MaiMemo，仅供个人学习，请勿分发商用）、数据隐私、开源许可。
+- [ ] 关于页：版本号 **与 package.json 一致（当前 v0.2.8）**、「同源 MM/DHP 调度模型」说明（D11）、词库版权声明（D30：版权归原书/墨墨，仅供个人学习，请勿分发商用）、数据隐私、开源许可。
 - [ ] **APK 导入导出（task-32）**：我的 → 导出学习进度 → 系统提示「已保存到 下载/WordC/背单词-学习进度-YYYY-MM-DD.migration.json」；文件管理器可见；再「导入学习进度」选择该文件 → 导入成功。
-- [ ] APK 内词库页：导出词库（带日期文件名）/ 导入 JSON、CSV 词库 / 从MaiMemo导入（Token 或「从文件导入」）均可用；浏览器/PWA 下仍走普通下载。
-- [ ] **APK 内导入MaiMemo进度（task-39/41）**：词库页/我的 →「从MaiMemo导入」→ 显示「内置直连（无需代理）」、**无代理地址输入**；粘贴 Token → 开始导入 → 约 1 分钟内显示「正在扫描词库 X / Y（N%）」进度、按钮变「取消导入」（点取消立即停止、提示已取消）→ 完成显示「匹配 N 词 · 未匹配 M 个 · 跳过 K 条 · 用时 s 秒」摘要；错误提示为「网络失败或 Token 失效」类，不再提示 CORS。
-- [ ] 设置页 APK 下「MaiMemo代理地址」显示「内置直连」说明（不可编辑，原值保留）；浏览器/PWA 仍可编辑代理并提示运行 `maimemo-proxy.mjs`。
+- [ ] APK 内词库页：导出词库（带日期文件名）/ 导入 JSON、CSV 词库 / 从墨墨导入（Token 或「从文件导入」）均可用；浏览器/PWA 下仍走普通下载。
+- [ ] **APK 内导入墨墨进度（task-39/41）**：词库页/我的 →「从墨墨导入」→ 显示「内置直连（无需代理）」、**无代理地址输入**；粘贴 Token → 开始导入 → 约 1 分钟内显示「正在扫描词库 X / Y（N%）」进度、按钮变「取消导入」（点取消立即停止、提示已取消）→ 完成显示「匹配 N 词 · 未匹配 M 个 · 跳过 K 条 · 用时 s 秒」摘要；错误提示为「网络失败或 Token 失效」类，不再提示 CORS。
+- [ ] 设置页 APK 下「墨墨代理地址」显示「内置直连」说明（不可编辑，原值保留）；浏览器/PWA 仍可编辑代理并提示运行 `maimemo-proxy.mjs`。
 - [ ] 回退到上一词：显示「上次选择：X」+「点其它评分键可直接改判」，三键中上次选择有白色描边高亮；窄屏（375）不换行溢出。
 
 **F. 返回上一词 / 改判（task-30）**
@@ -384,9 +384,9 @@
 
 **深色模式关键令牌**（`src/app/styles/tokens.css` 的 `:root[data-theme="dark"]`）：bg `#101312`、surface `#1A1E1C`、surface-2 `#232826`、text `#E8ECEA`、primary `#45C6AC`、primary-text `#6FD8C0`、打分色 `#35A98F/#C08325/#C25A40`。
 
-## 6. 依赖 task-8（MaiMemo导入）尚未可用的部分
+## 6. 依赖 task-8（墨墨导入）尚未可用的部分
 
-- 「从MaiMemo导入」（词库页弹层）与「MaiMemo API Token / 代理地址」设置项 UI 已完成；当前 `importMaimemoProgress` 为占位实现，调用会抛 `MaimemoError(code='E_NOT_IMPLEMENTED')`，UI 显示错误 toast，不会白屏/卡死。
+- 「从墨墨导入」（词库页弹层）与「墨墨 API Token / 代理地址」设置项 UI 已完成；当前 `importMaimemoProgress` 为占位实现，调用会抛 `MaimemoError(code='E_NOT_IMPLEMENTED')`，UI 显示错误 toast，不会白屏/卡死。
 - 任务书中的「展示导入进度」已接 `onProgress(done,total)` 文案；task-8 完成后无需改 UI（签名不变）。
 - 其余功能（词库 JSON/CSV 导入导出、迁移包、内置词库、学习流程、统计）均不依赖 task-8。
 
@@ -401,7 +401,7 @@
 - `tests/ui/derivation-chain.test.ts`（4）：本义链渲染/无映射隐藏/AI 标识/注释面多 c/w-c 切换/长文本。
 - `tests/ui/content-pack-import.test.ts`（2）：内容包导入入口（未接落库禁用/接通可用）。
 - `tests/ui/ai-ui.test.ts`（5）：错误码文案、预算/进度/汇总格式、AI 设置表单、生成面板、审核对话框。
-- `tests/ui/brand.test.ts`（8）：BRAND 字段/关系、关于页私版/公开版文案条件渲染（公开版无「MaiMemo/商业词表」）、index.html 占位符注入、品牌名「独立词」校验（公开版 WordC 不误伤 TodayWordCategory/ratedWordCount）、功能性导入文案白名单、源码无品牌名硬编码。
+- `tests/ui/brand.test.ts`（8）：BRAND 字段/关系、关于页私版/公开版文案条件渲染（公开版无「墨墨/商业词表」）、index.html 占位符注入、品牌名「独立词」校验（公开版 WordC 不误伤 TodayWordCategory/ratedWordCount）、功能性导入文案白名单、源码无品牌名硬编码。
 - `tests/ui/pages-smoke.test.ts`：关于页按 `BRAND.deckNotice` 条件断言（私版完整版权说明；公开版通用 FEATURES-COMPLIANCE/THIRD-PARTY-NOTICES 且不含「商业词表」）。
 - `tests/ui/daily-review-cap.test.ts`（5）：预设/自定义解析、0=不限、非法不写、updateSettings 写入、说明文案。
 - `tests/ui/today-words.test.ts`（6）：两分区/planned/learned 渲染、评分与未学/加学/回炉标签、分组顺序、复习上限 backlog 说明、空态。两分区/planned/learned 渲染、评分与未学/加学/回炉标签、分组顺序、空态。
@@ -418,7 +418,7 @@
 ## 8. 已知问题 / 边界
 
 1. **无法提供真机截图**：本会话手机无障碍未开、proot 内无浏览器；已提供逐项自检清单（§5）与手工验收清单（§4）。手机访问 URL 由 task-12 提供。
-2. **MaiMemo导入**当前为占位（见 §6），task-8 完成后生效。
+2. **墨墨导入**当前为占位（见 §6），task-8 完成后生效。
 3. 内置词库无音标/词组数据 → 学习页音标与词组块隐藏（D32/D33）；用户手动添加的单词可填音标/例句。
 4. 「每日学习量」弹层用步长 5（5–200）；如需任意整数可在后续版本改输入框。
 5. 词库详情采用「分页 + 触底加载」而非严格虚拟滚动（100/页，最多按需加载；12k 词库流畅）。

@@ -78,7 +78,7 @@ export interface StudyProgress {
 
 /**
  * 评分三键（认识/模糊/不认识）。
- * 与 core 的 Rating 一致（'familiar' | 'vague' | 'forgot'）；
+ * 与 core 的 Rating 完全一致（'familiar' | 'vague' | 'forgot'）；
  * 这里本地声明是为了让展示组件不依赖 core，可单独测试。
  */
 export type Rating = 'familiar' | 'vague' | 'forgot'

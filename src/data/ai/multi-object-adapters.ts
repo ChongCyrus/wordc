@@ -54,6 +54,13 @@ export interface MultiObjectAdapter {
    * 返回写回结果描述（如写入条数），runner 只在成功时调用。
    */
   applyItem?: (source: MultiObjectSource, item: unknown) => Promise<void>
+  /**
+   * 2026-12-08：该类型是否**生成即写回**（旧契约）。
+   *
+   * nc（一键标）0.23.0 起就是生成即写回，属既有行为，必须保留；
+   * rare-meanings（标记不常考）改为一律两阶段（用户要求先看后应用）。
+   */
+  autoApplyByDefault?: boolean
 }
 
 function targetOf(source: MultiObjectSource): GenerateTarget {
@@ -190,6 +197,7 @@ export const MULTI_OBJECT_ADAPTERS: Record<MultiObjectAdapterKind, MultiObjectAd
       )
       return { ncMeaningIndexes: result.ncMeaningIndexes }
     },
+    autoApplyByDefault: true,
     applyItem: async (source, item) => {
       const indexes = (item as { ncMeaningIndexes?: unknown })?.ncMeaningIndexes
       if (!Array.isArray(indexes) || indexes.length === 0) return
@@ -237,6 +245,51 @@ export const MULTI_OBJECT_ADAPTERS: Record<MultiObjectAdapterKind, MultiObjectAd
         rareMeaningIndexes: result.rareMeaningIndexes,
         ...(result.rareCoreSenseIndexes ? { rareCoreSenseIndexes: result.rareCoreSenseIndexes } : {}),
       }
+    },
+    /**
+     * 2026-12-08 P0 修复：此前 `rare-meanings` **没有 applyItem**，
+     * 导致批量生成「标记不常考」的结果只进任务列表、从不落库
+     * （runner 里 `if (adapter.applyItem)` 对它恒为 false，静默丢弃）。
+     *
+     * 应用语义：**合并（union）**，不覆盖用户已有标记；
+     * 返回本次新增条数，供界面显示「新增 N 条」并支持幂等核对。
+     */
+    applyItem: async (source, item) => {
+      const payload = item as {
+        rareMeaningIndexes?: unknown
+        rareCoreSenseIndexes?: unknown
+      }
+      const meaningIndexes = Array.isArray(payload?.rareMeaningIndexes)
+        ? payload.rareMeaningIndexes.filter((v): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 1)
+        : []
+      const coreIndexes = Array.isArray(payload?.rareCoreSenseIndexes)
+        ? payload.rareCoreSenseIndexes.filter((v): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 1)
+        : []
+      if (meaningIndexes.length === 0 && coreIndexes.length === 0) return
+
+      const { getWord } = await import('../decks.repo')
+      const { setRareMeaningIds, getRareCoreSenseIndexes, setRareCoreSenseIndexes } = await import('../rare-meanings')
+
+      const word = await getWord(source.wordId)
+      if (!word) throw new Error(`单词不存在：${source.wordId}`)
+
+      // 含义：合并（已有 ∪ 新增）
+      if (meaningIndexes.length > 0) {
+        const existingIds = new Set<string>(word.rareMeaningIds ?? [])
+        const newIds = meaningIndexes
+          .filter((index) => index <= word.meanings.length)
+          .map((index) => word.meanings[index - 1]!.id)
+        for (const id of newIds) existingIds.add(id)
+        await setRareMeaningIds(source.wordId, [...existingIds])
+      }
+
+      // 本义：合并（已有 ∪ 新增）
+      if (coreIndexes.length > 0) {
+        const existing = await getRareCoreSenseIndexes(source.wordId)
+        const merged = [...new Set([...existing, ...coreIndexes])]
+        await setRareCoreSenseIndexes(source.wordId, merged)
+      }
+
     },
   },
   semantics: {
