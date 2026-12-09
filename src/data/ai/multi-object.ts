@@ -210,22 +210,44 @@ export async function generateMultiObject<T>(
     for (const item of items) {
       if (!item.error) results.set(item.targetKey ?? item.wordId, item)
     }
-    for (const source of needFallback) {
-      const key = keyOf(source)
-      if (results.has(key)) continue
-      try {
-        const payload = await opts.fallbackSingle(source, controller.signal)
-        results.set(key, { wordId: source.wordId, targetKey: key, payload, fallback: true })
-        fallbackCount += 1
-      } catch (error) {
-        results.set(key, {
-          wordId: source.wordId,
-          targetKey: key,
-          error: error instanceof Error ? error.message : String(error),
-          fallback: true,
-        })
+    /*
+     * 2026-12-09 性能修复（用户反复反馈「并发 8 和 1 一样慢」）：
+     *
+     * 这里原来**逐词串行** await fallbackSingle —— 每个回退都是一次独立 AI 请求。
+     * 主请求一旦格式失败（JSON 不合规/缺项），整批都要回退，
+     * 于是 N 个词 = N 次串行请求，完全吃掉了外层的并发。
+     * 实测：6 个词、每次 200ms → 1419ms（串行），而不是并行的 ~200ms。
+     *
+     * 现在：回退也按小并发（4）并行发起，结果按 key 落位。
+     * 保持「一条失败不影响其它条」的语义。
+     */
+    const FALLBACK_CONCURRENCY = 4
+    const pending = needFallback.filter((source) => !results.has(keyOf(source)))
+    let fbCursor = 0
+    const fbWorker = async () => {
+      while (true) {
+        const index = fbCursor
+        fbCursor += 1
+        if (index >= pending.length) return
+        const source = pending[index]!
+        const key = keyOf(source)
+        try {
+          const payload = await opts.fallbackSingle!(source, controller.signal)
+          results.set(key, { wordId: source.wordId, targetKey: key, payload, fallback: true })
+          fallbackCount += 1
+        } catch (error) {
+          results.set(key, {
+            wordId: source.wordId,
+            targetKey: key,
+            error: error instanceof Error ? error.message : String(error),
+            fallback: true,
+          })
+        }
       }
     }
+    await Promise.all(
+      Array.from({ length: Math.min(FALLBACK_CONCURRENCY, pending.length) }, () => fbWorker()),
+    )
     items = batch.map((source) => results.get(keyOf(source)) ?? { wordId: source.wordId, targetKey: keyOf(source), error: '未生成' })
   }
   return { items, usage, batchSize, fallbackCount }

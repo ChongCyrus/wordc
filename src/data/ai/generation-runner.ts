@@ -153,6 +153,25 @@ export async function runGenerationJob(opts: RunGenerationJobOptions): Promise<R
   const batchSize = Math.max(1, Math.min(50, Math.floor(opts.batchSize ?? job.batchSize ?? job.config?.batchSize as number ?? 5)))
   const concurrency = Math.max(1, Math.min(8, Math.floor(opts.concurrency ?? job.concurrency ?? 2)))
   await updateGenerationJob(job.id, { status: 'running', batchSize, concurrency, cursor: initialCursor })
+  /*
+   * 2026-12-09 性能诊断埋点（用户反馈「并发 8 和 1 一样慢」）：
+   * 记录每次请求的耗时、是否回退、当时在飞数，任务结束后写回 job.perfDiag。
+   */
+  const perfDiag: NonNullable<GenerationJob['perfDiag']> = {
+    peakInFlight: 0,
+    mainCalls: 0,
+    fallbackCalls: 0,
+    samples: [] as Array<{ ms: number; fallback: boolean; inFlight: number; items: number }>,
+    note: '',
+  }
+  const writePerfDiag = async () => {
+    try {
+      perfDiag.samples = perfDiag.samples.slice(0, 200)
+      await updateGenerationJob(job.id, { perfDiag } as never)
+    } catch {
+      /* 诊断写入失败不影响任务 */
+    }
+  }
   const items: RunGenerationJobResult['items'] = []
   let usage = { input: 0, output: 0, total: 0 }
   let costYuan = 0
@@ -185,6 +204,7 @@ export async function runGenerationJob(opts: RunGenerationJobOptions): Promise<R
      * 现在按有限并发（与请求并发同量级，上限 8）并行构建 sources，
      * 结果**按原顺序**落位，保证 targetByKey / chunks 顺序不变。
      */
+    const buildStartedAt = Date.now()
     const targetByKey = new Map<string, GenerationJobTarget>()
     const sources: MultiObjectSource[] = new Array(kindTargets.length)
     const BUILD_CONCURRENCY = Math.max(1, Math.min(8, concurrency))
@@ -203,6 +223,7 @@ export async function runGenerationJob(opts: RunGenerationJobOptions): Promise<R
     await Promise.all(
       Array.from({ length: Math.min(BUILD_CONCURRENCY, kindTargets.length) }, () => buildWorker()),
     )
+    perfDiag.buildMs = (perfDiag.buildMs ?? 0) + (Date.now() - buildStartedAt)
     const chunks = chunkMultiObjectSources(sources, batchSize)
     let cursor = 0
     /*
@@ -216,6 +237,7 @@ export async function runGenerationJob(opts: RunGenerationJobOptions): Promise<R
      * 现在：**每轮都用轻量查询检查**（getGenerationJobStatus 只取 status 字段，
      * 不再读出全部任务的 results/payload），既及时又便宜。
      */
+    let inFlight = 0
     const worker = async () => {
       while (true) {
         if (opts.deps?.signal?.aborted) {
@@ -235,6 +257,10 @@ export async function runGenerationJob(opts: RunGenerationJobOptions): Promise<R
         cursor += 1
         if (index >= chunks.length) return
         const chunk = chunks[index]!
+        // 2026-12-09 诊断：统计在飞请求与单次耗时
+        inFlight += 1
+        if (inFlight > perfDiag.peakInFlight) perfDiag.peakInFlight = inFlight
+        const requestStartedAt = Date.now()
         const chunkResult = await generateMultiObject(kind as MultiObjectAdapterKind, chunk, opts.config, {
           ...(opts.deps?.provider ? { provider: opts.deps.provider } : {}),
           ...(opts.deps?.fetchImpl ? { fetchImpl: opts.deps.fetchImpl } : {}),
@@ -246,6 +272,15 @@ export async function runGenerationJob(opts: RunGenerationJobOptions): Promise<R
               ...(opts.deps ?? {}),
               config: opts.config,
             }),
+        })
+        inFlight -= 1
+        perfDiag.mainCalls += 1
+        perfDiag.fallbackCalls += chunkResult.fallbackCount
+        perfDiag.samples.push({
+          ms: Date.now() - requestStartedAt,
+          fallback: chunkResult.fallbackCount > 0,
+          inFlight,
+          items: chunkResult.items.length,
         })
         fallbackCount += chunkResult.fallbackCount
         usage = {
@@ -342,6 +377,13 @@ export async function runGenerationJob(opts: RunGenerationJobOptions): Promise<R
       concurrency,
       budget: { ...(opts.config.maxCostPerRun > 0 ? { maxCostPerRun: opts.config.maxCostPerRun } : {}), spentYuan: costYuan },
     })
+    // 2026-12-09：诊断数据（用于定位「并发不生效/极慢」）
+    const slowest = [...perfDiag.samples].sort((a, b) => b.ms - a.ms)[0]
+    perfDiag.note = slowest
+      ? `最慢单请求 ${slowest.ms}ms（${slowest.items} 项，${slowest.fallback ? '含回退' : '无回退'}）；` +
+        `平均 ${Math.round(perfDiag.samples.reduce((n, s) => n + s.ms, 0) / perfDiag.samples.length)}ms`
+      : '无请求'
+    await writePerfDiag()
     return {
       items,
       usage,
@@ -352,6 +394,9 @@ export async function runGenerationJob(opts: RunGenerationJobOptions): Promise<R
       status,
     }
   } catch (error) {
+    // 2026-12-09：异常也写诊断，便于排查「为什么慢/为什么失败」
+    perfDiag.note = `异常中止：${error instanceof Error ? error.message : String(error)}`
+    await writePerfDiag()
     const latest = await getGenerationJob(job.id)
     const pausedNow = latest?.status === 'paused'
     await updateGenerationJob(job.id, {

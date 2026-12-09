@@ -128,7 +128,14 @@ describe('0.4.0 · advanced filter B1', () => {
       deckId: deck.id,
       filter: filter([{ match: 'and', conditions: [{ field: 'rare', op: 'eq', value: ['unmarked', 'marked', 'unmarked'] }] }]),
     })
-    expect(rare.total).toBe(1) // 仅 alpha marked；其余 unchecked
+    /*
+     * 2026-12-09 语义变更（用户要求取消「未检查」第三态）：
+     * rare 现在只有「已标记 / 未标记」两态，未标记 = 当前没有任何标记
+     * （含此前算作 unchecked 的词）。
+     * 因此 ['unmarked','marked'] 覆盖全部 4 个；旧写法里的 'unchecked'
+     * 会被向后兼容归一化为 'unmarked'。
+     */
+    expect(rare.total).toBe(4) // 两态覆盖全部：alpha 是 marked，其余 3 个 unmarked
     const allRare = await queryAdvancedFilter({
       deckId: deck.id,
       filter: filter([{ match: 'and', conditions: [{ field: 'rare', op: 'eq', value: ['unmarked', 'marked', 'unchecked'] }] }]),

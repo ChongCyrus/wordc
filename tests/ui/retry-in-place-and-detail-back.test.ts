@@ -18,10 +18,16 @@ describe('① 失败重试在原任务内进行', () => {
     expect(jobs).not.toContain('重试失败 ${retryTargets.length} 项')
   })
 
-  it('改为准备重试：清失败记录并返回目标 key', () => {
+  it('准备重试：返回目标 key，但**不**在重跑前清空失败记录', () => {
     expect(jobs).toContain('export async function prepareRetryFailedGenerationJob')
     expect(jobs).toContain('targetKeys')
-    expect(jobs).toContain('remainingFailed')
+    /*
+     * 2026-12-09 数据安全修复：旧实现在重跑前就清空 failed，
+     * 一旦重跑崩溃/欠费全失败，失败历史永久丢失，且计数错乱（失败先变 0）。
+     * 现改为重跑成功后由 appendGenerationJobBatch 逐词清除。
+     */
+    expect(jobs).not.toContain('remainingFailed')
+    expect(jobs).toContain('cleared: 0')
   })
 
   it('runner 支持只跑指定子集', () => {

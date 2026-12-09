@@ -8,6 +8,7 @@ import {
   pauseGenerationJob,
   getGenerationJob,
   getGenerationJobProgress,
+  healStalledGenerationJobs,
   loadAiSettings,
   runGenerationJob,
   cancelGenerationJob,
@@ -53,6 +54,8 @@ export default function GenerationJobsPage() {
 
   const refresh = async () => {
     try {
+      // 2026-12-09：先自愈僵尸任务（进度已满却仍「进行中」/ 长时间无更新的）
+      await healStalledGenerationJobs().catch(() => 0)
       const nextJobs = await listGenerationJobs()
       setJobs(nextJobs)
       const entries = await Promise.all(

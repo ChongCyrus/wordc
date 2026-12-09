@@ -86,6 +86,25 @@ export interface GenerationJob {
   batchSize?: number
   status: GenerationJobStatus
   error?: string
+  /**
+   * 2026-12-09 性能诊断（用户反复反馈「并发 8 和 1 一样慢」）：
+   * 记录每个请求的耗时、是否走回退、当时在飞请求数、实际并发峰值。
+   * 只在任务详情页展示，用于定位「慢在哪一环」。
+   */
+  perfDiag?: {
+    /** 峰值并发（同时在飞的请求数） */
+    peakInFlight: number
+    /** 主请求（批量）总数 */
+    mainCalls: number
+    /** 回退（单对象）总数 */
+    fallbackCalls: number
+    /** 单请求耗时样本（毫秒，最多保留 200 条） */
+    samples: Array<{ ms: number; fallback: boolean; inFlight: number; items: number }>
+    /** 准备阶段（构建 sources）总耗时 */
+    buildMs?: number
+    /** 按耗时降序的前几项说明 */
+    note?: string
+  }
   createdAt: number
   updatedAt: number
   startedAt?: number
@@ -329,17 +348,61 @@ export async function getGenerationJobProgress(id: string): Promise<{
   const job = await getGenerationJob(id)
   if (!job) throw new Error(`生成任务不存在：${id}`)
   const total = job.targets?.length ?? job.targetTotal ?? 0
-  const success = new Set(
-    job.results.map((result) => result.targetKey ?? result.wordId).filter((key): key is string => Boolean(key)),
-  ).size
-  const processed = Math.min(total > 0 ? total : job.cursor, job.cursor)
+  /*
+   * 2026-12-09 修复计数不一致（用户报障：186/186 (100%) 却仍「进行中」，
+   * 且 成功 38 + 失败 76 = 114 ≠ 186）。
+   *
+   * 两个根因：
+   * 1) `processed` 直接用 job.cursor，而 cursor 在跑完后会被设为 targets.length，
+   *    于是永远是 100%，即使任务还在进行/失败未补完。
+   * 2) `success` 是 results 去重数、`failed` 是失败记录数，两者口径不同且互不排斥，
+   *    相加不等于 total；同一个词既可能有历史成功记录、又有新的失败记录。
+   *
+   * 现在统一口径：以 **targets 为目标全集**，
+   *   - success = 有结果的目标数（去重）
+   *   - failed  = 失败记录对应的去重目标数；**且与 success 取差集**（同一个词不双算）
+   *   - processed = success + failed（真正「有结论」的目标数）
+   *   - percent 用 processed/total，不再读 cursor
+   */
+  /*
+   * 注意 key 口径：results 用 targetKey（形如 `rare-meanings:w0`），
+   * failed 只有 wordId（`w0`）。直接混用会匹配不上，
+   * 所以分别维护「成功的 wordId 集合」与「成功的 targetKey 集合」。
+   */
+  // success 计数用「有结果的目标标识」（targetKey 优先，旧数据可能只有 wordId）
+  const successTargetKeys = new Set(
+    job.results
+      .map((result) => result.targetKey ?? result.wordId)
+      .filter((key): key is string => Boolean(key)),
+  )
+  const successWordIds = new Set(
+    job.results.map((result) => result.wordId).filter((key): key is string => Boolean(key)),
+  )
+  const successTargetKeyOnly = new Set(
+    job.results.map((result) => result.targetKey).filter((key): key is string => Boolean(key)),
+  )
+  const failedKeys = new Set(
+    job.failed
+      .filter((item) => {
+        const wordId = item.wordId
+        if (typeof wordId !== 'string' || wordId.length === 0) return false
+        // 已成功的词不再计入失败（避免同一词双算）
+        if (successWordIds.has(wordId)) return false
+        if (successTargetKeyOnly.has(wordId)) return false
+        return true
+      })
+      .map((item) => item.wordId as string),
+  )
+  const success = successTargetKeys.size
+  const failed = failedKeys.size
+  const processed = Math.min(total, success + failed)
   return {
     status: job.status,
     processed,
     total,
     success,
-    failed: job.failed.length,
-    percent: total > 0 ? Math.round((Math.min(processed, total) / total) * 100) : job.status === 'completed' ? 100 : 0,
+    failed,
+    percent: total > 0 ? Math.round((processed / total) * 100) : job.status === 'completed' ? 100 : 0,
   }
 }
 
@@ -466,11 +529,19 @@ export async function prepareRetryFailedGenerationJob(
   }
   const targetKeys = [...new Set(matched.map((t) => t.targetKey ?? t.wordId ?? '').filter(Boolean))]
 
-  // 清掉这些词的失败记录，避免重试成功后列表里仍显示失败
-  const remainingFailed = failed.filter((f) => !f.wordId || !failedWordIds.has(f.wordId))
-  await updateGenerationJob(id, { failed: remainingFailed, status: 'running' })
+  /*
+   * 2026-12-09 修复数据丢失（用户报障：点重试后成功数只 +1、失败数却清零）：
+   *
+   * 原实现在**重跑之前**就把这些词的失败记录删掉了。问题：
+   *  - 重跑若崩溃/被取消/欠费全部失败，失败历史**永久丢失**，用户再也看不到失败项；
+   *  - 计数随之错乱（失败先变 0，成功却还没加上去）。
+   *
+   * 现在：**不清空**失败记录，只把任务置为 running。
+   * 由 runner 在某个词真正重试成功后，清掉该词的失败记录（见 appendGenerationJobBatch）。
+   */
+  await updateGenerationJob(id, { status: 'running' })
 
-  return { targetKeys, cleared: failed.length - remainingFailed.length }
+  return { targetKeys, cleared: 0 }
 }
 
 
@@ -497,12 +568,61 @@ export async function appendGenerationJobBatch(
   if (!job) throw new Error(`生成任务不存在：${id}`)
   const nextResults =
     batch.results && batch.results.length > 0 ? [...job.results, ...batch.results] : job.results
+  /*
+   * 2026-12-09：本次成功的词，清掉它此前的失败记录。
+   * 这样「重试成功」会同时体现为 成功+1 / 失败-1，两边对得上，
+   * 也不会像旧实现那样在重跑前就清空失败（崩溃即丢历史）。
+   */
+  const successWordIds = new Set(
+    (batch.results ?? []).map((r) => r.wordId).filter((w): w is string => Boolean(w)),
+  )
+  const baseFailed =
+    successWordIds.size > 0 ? job.failed.filter((f) => !f.wordId || !successWordIds.has(f.wordId)) : job.failed
   const nextFailed =
-    batch.failed && batch.failed.length > 0 ? [...job.failed, ...batch.failed] : job.failed
+    batch.failed && batch.failed.length > 0 ? [...baseFailed, ...batch.failed] : baseFailed
   const patch: Record<string, unknown> = {}
   if (nextResults !== job.results) patch.results = nextResults.slice(-5000)
   if (nextFailed !== job.failed) patch.failed = nextFailed.slice(-2000)
   if (batch.cursor != null) patch.cursor = Math.max(job.cursor, batch.cursor)
   if (Object.keys(patch).length === 0) return job
   return updateGenerationJob(id, patch as never)
+}
+
+/**
+ * 2026-12-09 修复「僵尸任务」（用户报障：进度 100% 却一直显示「进行中」）。
+ *
+ * 成因：runner 是页面内的 Promise，页面被卸载/进程被杀后它不再推进，
+ * 但 job.status 停在 'running'，界面就一直显示「进行中」，且无法续跑。
+ *
+ * 自愈规则（只看确定的事实，不猜）：
+ *  1) status='running' 且 cursor 已达 targets.length → 所有目标都处理过，
+ *     收敛为 completed（有失败项也仍是 completed：失败已单独记录，可重试）
+ *  2) status='running' 且超过 STALE_MS 没有更新 → 收敛为 paused（可续跑）
+ */
+const STALE_RUNNING_MS = 3 * 60 * 1000
+
+export async function healStalledGenerationJobs(now = Date.now()): Promise<number> {
+  const jobs = await readJobs()
+  let changed = 0
+  const next = jobs.map((job) => {
+    if (job.status !== 'running' && job.status !== 'queued') return job
+    const total = job.targets?.length ?? job.targetTotal ?? 0
+    if (total > 0 && job.cursor >= total) {
+      changed += 1
+      return {
+        ...job,
+        status: 'completed' as GenerationJobStatus,
+        finishedAt: job.finishedAt ?? now,
+        updatedAt: now,
+      }
+    }
+    if (now - job.updatedAt > STALE_RUNNING_MS) {
+      changed += 1
+      // 收敛为 paused：保留进度，用户可点「继续」续跑
+      return { ...job, status: 'paused' as GenerationJobStatus, updatedAt: now }
+    }
+    return job
+  })
+  if (changed > 0) await writeJobs(next)
+  return changed
 }

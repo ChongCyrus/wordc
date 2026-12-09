@@ -4,6 +4,8 @@ import { useNavigate } from 'react-router-dom'
 import {
   exportMigrationText,
   importMigration,
+  parseRareMarksPack,
+  importRareMarksPack,
   createFactsPreBackup,
   FULL_BACKUP_MAX_BYTES,
   exportRootEtymologyBundleText,
@@ -120,6 +122,43 @@ export default function ImportExportPage() {
       else toast.error(reportText(report))
     } catch (error) {
       toast.error(mapContentError(error, '导入失败'))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  /**
+   * 2026-12-09：导入「不常考标记包」（离线生成好的结果，避免在 App 内联网跑）。
+   * 按 headword 在**当前词库**内匹配，合并写入并记录检查时间。
+   */
+  const importRareMarks = async () => {
+    try {
+      const file = await pickTextFile('.json,application/json')
+      if (!file) return
+      const text = await readFileAsText(file)
+      const parsed = parseRareMarksPack(text)
+      if (!parsed.ok) {
+        toast.error(parsed.error)
+        return
+      }
+      setBusy('导入标记中…')
+      const report = await importRareMarksPack(parsed.pack, {
+        onProgress: ({ done, total }: { done: number; total: number }) => setBusy(`导入标记 ${done}/${total}…`),
+      })
+      if (report.error) {
+        toast.error(`导入失败：${report.error}`)
+        return
+      }
+      const parts = [
+        `已应用 ${report.applied} 个词`,
+        report.skippedUnknown > 0 ? `词库无此词 ${report.skippedUnknown}` : '',
+        report.skippedOutOfRange > 0 ? `含义序号越界 ${report.skippedOutOfRange}` : '',
+        report.failed.length > 0 ? `写入失败 ${report.failed.length}` : '',
+      ].filter(Boolean)
+      if (report.failed.length > 0) toast.error(parts.join(' · '))
+      else toast.success(parts.join(' · '))
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '导入标记失败')
     } finally {
       setBusy(null)
     }
@@ -344,6 +383,14 @@ export default function ImportExportPage() {
         <SettingRow label="导出学习进度" hint="轻量包：词库 + 学习状态 + 设置" value={busy === '导出中…' ? '导出中…' : undefined} disabled={busy !== null} chevron onClick={() => void saveExport(false)} />
         <SettingRow label="完整备份（含引申图/内容包）" hint="体积大、较慢；含额外内容" value={busy === '完整备份…' ? '备份中…' : undefined} disabled={busy !== null} chevron onClick={() => void saveExport(true)} />
         <SettingRow label="导入学习进度" hint="轻量/完整包；会先自动备份" value={busy === '导入中…' ? '导入中…' : undefined} disabled={busy !== null} chevron onClick={() => void importProgress()} />
+        <SettingRow
+          label="导入不常考标记包"
+          hint="离线生成好的「哪些含义不常考」结果；按词形在当前词库内匹配，合并写入"
+          value={busy?.startsWith('导入标记') ? busy : undefined}
+          disabled={busy !== null && !busy.startsWith('导入标记')}
+          chevron
+          onClick={() => void importRareMarks()}
+        />
         <SettingRow label="导入并替换（含复习日志）" hint="完整替换本机学习状态/复习日志；会先自动备份；用于回滚旧备份" value={busy === '替换导入中…' ? '替换导入中…' : undefined} disabled={busy !== null} chevron onClick={() => void importProgressReplace()} />
       </div>
       <SectionBand title="自动备份" />

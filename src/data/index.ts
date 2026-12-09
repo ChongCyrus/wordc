@@ -820,6 +820,9 @@ export {
   createGenerationJob,
   updateGenerationJob,
   appendGenerationJobBatch,
+  prepareRetryFailedGenerationJob,
+  getGenerationJobStatus,
+  healStalledGenerationJobs,
   appendGenerationJobResult,
   appendGenerationJobFailed,
   getGenerationJobPendingTargets,
@@ -1266,6 +1269,13 @@ export {
   RARE_MARK_VERSION,
   RARE_BATCH_META_KEY,
 } from './rare-meanings'
+export {
+  importRareMarksPack,
+  parseRareMarksPack,
+  RARE_MARKS_PACK_FORMAT,
+  type RareMarksPack,
+  type RareMarksImportReport,
+} from './rare-marks-pack'
 export {
   backfillRareMarkCheckedAt,
   type RareMarkBackfillResult,
