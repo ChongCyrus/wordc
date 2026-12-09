@@ -39,13 +39,16 @@ describe('应用语义：合并 + 幂等', () => {
   const adapters = readFileSync('src/data/ai/multi-object-adapters.ts', 'utf8')
   const jobs = readFileSync('src/data/generation-jobs.ts', 'utf8')
 
-  it('rare-meanings 是合并而非覆盖（先取已有再 union）', () => {
-    expect(adapters).toContain('new Set<string>(word.rareMeaningIds ?? [])')
-    expect(adapters).toContain('for (const id of newIds) existingIds.add(id)')
+  it('rare-meanings 走 applyRareMarkResults（它内部做 union，且会 stamp 检查时间）', () => {
+    // 2026-12-09：改为复用它，避免绕过 checkedAt（否则筛选查不到）
+    expect(adapters).toContain('applyRareMarkResults')
+    expect(adapters).toContain('rareMeaningIndexes: meaningIndexes')
+    expect(adapters).toContain('rareCoreSenseIndexes: coreIndexes')
   })
 
-  it('本义也做 union', () => {
-    expect(adapters).toContain('[...new Set([...existing, ...coreIndexes])]')
+  it('不再自行写标记（避免与 checkedAt 脱节）', () => {
+    expect(adapters).not.toContain('new Set<string>(word.rareMeaningIds ?? [])')
+    expect(adapters).not.toContain('setRareMeaningIds(source.wordId')
   })
 
   it('已 applied 的结果跳过（幂等）', () => {

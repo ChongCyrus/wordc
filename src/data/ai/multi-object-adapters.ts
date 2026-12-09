@@ -265,31 +265,40 @@ export const MULTI_OBJECT_ADAPTERS: Record<MultiObjectAdapterKind, MultiObjectAd
       const coreIndexes = Array.isArray(payload?.rareCoreSenseIndexes)
         ? payload.rareCoreSenseIndexes.filter((v): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 1)
         : []
-      if (meaningIndexes.length === 0 && coreIndexes.length === 0) return
-
-      const { getWord } = await import('../decks.repo')
-      const { setRareMeaningIds, getRareCoreSenseIndexes, setRareCoreSenseIndexes } = await import('../rare-meanings')
-
-      const word = await getWord(source.wordId)
-      if (!word) throw new Error(`单词不存在：${source.wordId}`)
-
-      // 含义：合并（已有 ∪ 新增）
-      if (meaningIndexes.length > 0) {
-        const existingIds = new Set<string>(word.rareMeaningIds ?? [])
-        const newIds = meaningIndexes
-          .filter((index) => index <= word.meanings.length)
-          .map((index) => word.meanings[index - 1]!.id)
-        for (const id of newIds) existingIds.add(id)
-        await setRareMeaningIds(source.wordId, [...existingIds])
+      /*
+       * 2026-12-09 修复（用户报障：高级筛选选不到「未标记/已标记」不常考词）：
+       *
+       * 原实现直接调 setRareMeaningIds / setRareCoreSenseIndexes 写标记，
+       * **绕过了 applyRareMarkResults**，因此：
+       *   - 从未写 rareMarkCheckedAt / rareMarkVersion
+       *   - rareMarkStatusOf() 永远判定为 'unchecked'
+       *   - 筛选「未标记」查不到（它要求 checked=true 且无标记）
+       *   - 筛选「已标记」也查不到（同样要求 checked=true）
+       *
+       * 现在统一走官方 applyRareMarkResults：它负责合并写入 + stamp 检查时间，
+       * 与「注释面 AI 标记」走同一条路径，保证筛选状态一致。
+       */
+      /*
+       * 2026-12-09 二次修复（用户问「选不到还没被 AI 标记过的词」）：
+       *
+       * 原文这里是 `if (both empty) return`——AI 判定「全是常考」时直接返回，
+       * 什么都不写，于是 rareMarkCheckedAt 也没 stamp，该词永远停在 'unchecked'，
+       * 永远不会进入「未标记」这个筛选结果。
+       *
+       * 现在即使 indexes 为空也照常调用 applyRareMarkResults：
+       * 它会把 rareMarkCheckedAt 写上、标记集合保持为空 → 状态正确变为 'unmarked'。
+       */
+      const { applyRareMarkResults } = await import('../rare-meanings')
+      const result = await applyRareMarkResults([
+        {
+          wordId: source.wordId,
+          ...(meaningIndexes.length > 0 ? { rareMeaningIndexes: meaningIndexes } : {}),
+          ...(coreIndexes.length > 0 ? { rareCoreSenseIndexes: coreIndexes } : {}),
+        },
+      ])
+      if (result.failed.length > 0) {
+        throw new Error(result.failed[0]?.error ?? '应用不常考标记失败')
       }
-
-      // 本义：合并（已有 ∪ 新增）
-      if (coreIndexes.length > 0) {
-        const existing = await getRareCoreSenseIndexes(source.wordId)
-        const merged = [...new Set([...existing, ...coreIndexes])]
-        await setRareCoreSenseIndexes(source.wordId, merged)
-      }
-
     },
   },
   semantics: {

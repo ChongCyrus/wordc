@@ -30,6 +30,7 @@ import {
   createFactsPreBackup,
   rebuildIdbCacheFromSqlite,
   repairMigratedPlans,
+  backfillRareMarkCheckedAt,
   reconcileTodayPlanToSqlite,
   getRawPlanDiagnostics,
   getRawSettingDiagnostics,
@@ -1267,6 +1268,76 @@ export default function MePage() {
     }
   }
 
+  /*
+   * 2026-12-09：补写 rareMarkCheckedAt（修复 0.23.16–0.23.19 期间
+   * AI 标记过但没记检查时间的词，使其能出现在高级筛选的「已标记/未标记」里）。
+   */
+  const runRareMarkBackfillDryRun = async () => {
+    setMigrationDiagBusy(true)
+    setMigrationDiagOpen(true)
+    setMigrationDiagText('扫描中…')
+    try {
+      const result = await backfillRareMarkCheckedAt({ dryRun: true })
+      setMigrationDiagText(
+        JSON.stringify(
+          {
+            ok: result.ok,
+            scanned: result.scanned,
+            wouldFix: result.changes.length,
+            sample: result.changes.slice(0, 20),
+            ...(result.error ? { error: result.error } : {}),
+            note: '只补「有标记但缺检查时间」的词；无标记的词保持不变',
+          },
+          null,
+          2,
+        ),
+      )
+    } catch (error) {
+      setMigrationDiagText(JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error) }, null, 2))
+    } finally {
+      setMigrationDiagBusy(false)
+    }
+  }
+
+  const runRareMarkBackfillExecute = async () => {
+    if (!window.confirm('执行「不常考标记时间」补写？会先完整备份。只影响「有标记但缺检查时间」的词。')) return
+    setMigrationDiagBusy(true)
+    setMigrationDiagOpen(true)
+    setMigrationDiagText('备份中…')
+    try {
+      const dryRun = await backfillRareMarkCheckedAt({ dryRun: true })
+      if (!dryRun.ok) throw new Error(dryRun.error ?? 'dryRun 失败，已中止')
+      if (dryRun.changes.length === 0) {
+        setMigrationDiagText(JSON.stringify({ ok: true, scanned: dryRun.scanned, fixed: 0, note: '没有需要补写的词' }, null, 2))
+        toast.success('没有需要补写的词')
+        return
+      }
+      const backup = await createPreBackup()
+      if (!backup.ok) throw new Error(`预备份失败，已中止：${backup.error ?? '未知错误'}`)
+      setMigrationDiagText('补写中…')
+      const result = await backfillRareMarkCheckedAt({ dryRun: false })
+      setMigrationDiagText(
+        JSON.stringify(
+          {
+            ok: result.ok,
+            scanned: result.scanned,
+            fixed: result.applied,
+            sample: result.changes.slice(0, 20),
+            ...(result.error ? { error: result.error } : {}),
+          },
+          null,
+          2,
+        ),
+      )
+      toast.success(result.ok ? `补写完成（${result.applied} 个词）` : `补写失败：${result.error ?? '未知错误'}`)
+    } catch (error) {
+      setMigrationDiagText(JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error) }, null, 2))
+      toast.error(error instanceof Error ? error.message : '补写失败')
+    } finally {
+      setMigrationDiagBusy(false)
+    }
+  }
+
   const enableM4bSettingsWrite = async () => {
     if (!window.confirm('启用 M4b-1 settings SQLite 写？会先完整备份并校验 counts；失败保持 IDB 写。')) return
     setMigrationDiagBusy(true)
@@ -1912,6 +1983,24 @@ export default function MePage() {
           chevron
           onClick={() => {
             if (!migrationDiagBusy) void runPlanRepairExecute()
+          }}
+        />
+        {/* 2026-12-09：补写 rareMarkCheckedAt（历史 AI 标记缺检查时间） */}
+        <SettingRow
+          label="不常考标记时间补写演练（dryRun）"
+          hint="扫描「有标记但缺检查时间」的词；这些词此前在高级筛选里查不到"
+          chevron
+          onClick={() => {
+            if (!migrationDiagBusy) void runRareMarkBackfillDryRun()
+          }}
+        />
+        <SettingRow
+          label="执行不常考标记时间补写"
+          hint="会先完整备份；只影响「有标记但缺检查时间」的词，无标记的不动"
+          value="执行"
+          chevron
+          onClick={() => {
+            if (!migrationDiagBusy) void runRareMarkBackfillExecute()
           }}
         />
         <SettingRow

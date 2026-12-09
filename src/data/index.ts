@@ -1267,6 +1267,11 @@ export {
   RARE_BATCH_META_KEY,
 } from './rare-meanings'
 export {
+  backfillRareMarkCheckedAt,
+  type RareMarkBackfillResult,
+  type RareMarkBackfillChange,
+} from './rare-mark-backfill'
+export {
   ROOT_ETYMOLOGY_VERSION,
   normalizeRootEtymologyParts,
   validateRootEtymologyDraft,
