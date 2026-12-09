@@ -26,6 +26,13 @@ declare global {
     readDiagnosticFile?: () => string
     exportBackupToDownloads?: (fileName: string) => string
     selfTestAutoBackup?: () => string
+    /**
+     * 2026-12-09 流式分块写入（修导出 OOM）。
+     * JS 侧分块调用，原生逐块落盘，内存恒定；替代一次性 saveBase64File。
+     */
+    beginStreamFile?: (fileName: string, mime: string) => string
+    appendStreamFile?: (token: number, base64: string) => string
+    endStreamFile?: (token: number, commit: boolean) => string
   }
 
   interface Window {

@@ -276,3 +276,75 @@ export function formatRecentTime(timestamp: number | null | undefined): string {
   }
   return `${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 }
+
+/**
+ * 2026-12-09：流式分块保存（修「导出学习进度」OOM 崩溃）。
+ *
+ * 为什么需要它：原来的 `saveBlobFile` 走 `blobToBase64(整个文件)`，
+ * WebView 侧要同时持有 JSON 文本 + Uint8Array + base64 字符串 + Blob，
+ * 峰值约原文 4–5 倍；数据量大时进程被系统杀掉（用户报障「导出中崩溃」）。
+ *
+ * 现在的做法：把 Blob 按固定字节**切片**，逐块 base64 后追加到原生会话，
+ * 原生边收边写临时文件，完成后一次性搬进「下载」目录。
+ * 内存峰值 ≈ 一个分片（默认 1MB），与文件总大小无关。
+ *
+ * 非原生环境（浏览器/PWA）没有流式桥，退回原有 downloadBlob（浏览器自带流式下载）。
+ */
+const STREAM_CHUNK_BYTES = 1024 * 1024
+
+export async function saveBlobFileStreaming(
+  blob: Blob,
+  fileName: string,
+  mime: string,
+  onProgress?: (written: number, total: number) => void,
+): Promise<SaveFileResult> {
+  const bridge = getBridge()
+  if (!isNativeApk() || !bridge?.beginStreamFile || !bridge.appendStreamFile || !bridge.endStreamFile) {
+    // 非原生或旧版 APK：退回普通下载（浏览器下载本身是流式的）
+    downloadBlob(blob, fileName)
+    return { mode: 'browser', fileName }
+  }
+
+  const begin = bridge.beginStreamFile(fileName, mime)
+  if (!begin || !begin.startsWith('ok:')) {
+    const reason = begin?.startsWith('err:') ? begin.slice(4) : '无法开始写入'
+    return { mode: 'error', fileName, error: reason }
+  }
+  const token = Number(begin.slice(3))
+  if (!Number.isFinite(token)) return { mode: 'error', fileName, error: '写入会话标识无效' }
+
+  const total = blob.size
+  let written = 0
+  try {
+    for (let offset = 0; offset < total; offset += STREAM_CHUNK_BYTES) {
+      const slice = blob.slice(offset, Math.min(offset + STREAM_CHUNK_BYTES, total))
+      // 分片 → base64：每片独立编码，避免整文件驻留内存
+      const chunkBase64 = await blobToBase64(slice)
+      const res = bridge.appendStreamFile(token, chunkBase64)
+      if (!res || !res.startsWith('ok:')) {
+        const reason = res?.startsWith('err:') ? res.slice(4) : '写入分片失败'
+        bridge.endStreamFile(token, false)
+        return { mode: 'error', fileName, error: reason }
+      }
+      written = Number(res.slice(3)) || written + slice.size
+      onProgress?.(Math.min(written, total), total)
+    }
+    const end = bridge.endStreamFile(token, true)
+    if (end && end.startsWith('ok:')) {
+      return { mode: 'native', fileName, path: end.slice(3) }
+    }
+    const reason = end?.startsWith('err:') ? end.slice(4) : '保存失败'
+    return { mode: 'error', fileName, error: reason }
+  } catch (error) {
+    try {
+      bridge.endStreamFile(token, false)
+    } catch {
+      /* 尽力清理 */
+    }
+    return {
+      mode: 'error',
+      fileName,
+      error: error instanceof Error ? error.message : '保存失败',
+    }
+  }
+}

@@ -102,6 +102,9 @@ public class MainActivity extends Activity {
     private ValueCallback<Uri[]> filePathCallback;
 
     /** AiApi（AI 生成内容直连）后台线程池与在途请求表（task-72） */
+    /** 2026-12-09：文件导出桥引用，用于 onDestroy 回收未完成的流式导出会话 */
+    private volatile FileBridge fileBridgeRef = null;
+
     private final ExecutorService aiExecutor = Executors.newCachedThreadPool();
     private final ConcurrentHashMap<String, Future<?>> aiFutures = new ConcurrentHashMap<String, Future<?>>();
     private final ConcurrentHashMap<String, HttpURLConnection> aiConnections =
@@ -145,6 +148,7 @@ public class MainActivity extends Activity {
 
         // 原生文件导出桥（JS 通过 window.MomoBridge 调用）
         FileBridge fileBridge = new FileBridge();
+        fileBridgeRef = fileBridge; // 2026-12-09：供 onDestroy 回收流式会话
         webView.addJavascriptInterface(fileBridge, "MomoBridge");
         fileBridge.runStartupSelfTestOnce();
         // 墨墨 API 原生直连桥（CORS 绕行；白名单只允许 open.maimemo.com）
@@ -311,6 +315,247 @@ public class MainActivity extends Activity {
             } catch (Throwable t) {
                 String msg = t.getMessage();
                 return "err:" + t.getClass().getSimpleName() + (msg == null ? "" : ":" + msg);
+            }
+        }
+
+        // =================================================================
+        // 2026-12-09：流式分块写入（修导出 OOM，替代一次性 base64）
+        //
+        // 背景：`saveBase64File` 需要把整个文件 base64 后一次性传入，
+        // WebView 侧要同时持有 JSON + 字节数组 + base64 字符串 + Blob 多副本，
+        // 峰值约为原文 4–5 倍 → 数据量大时 OOM 崩溃。
+        //
+        // 新接口（JS 侧分块调用，原生逐块落盘，内存恒定）：
+        //   beginStreamFile(name, mime)      → "ok:<token>"
+        //   appendStreamFile(token, base64)  → "ok:<累计字节>" | "err:..."
+        //   endStreamFile(token, commit)     → "ok:<路径>" | "err:..."
+        // token 用递增 int 标识会话；未提交则删除半成品。
+        // =================================================================
+
+        private final java.util.Map<Integer, StreamWrite> streams =
+                java.util.Collections.synchronizedMap(new java.util.HashMap<Integer, StreamWrite>());
+        private int streamSeq = 1000;
+
+        private class StreamWrite {
+            final String fileName;
+            final String mime;
+            final File tmpFile;
+            final FileOutputStream out;
+            long bytes = 0;
+            boolean broken = false;
+
+            StreamWrite(String fileName, String mime, File tmpFile, FileOutputStream out) {
+                this.fileName = fileName;
+                this.mime = mime;
+                this.tmpFile = tmpFile;
+                this.out = out;
+            }
+        }
+
+        /** 开始一次流式写入；先写 app 私有目录的临时文件，提交时再搬进「下载」。 */
+        @JavascriptInterface
+        public String beginStreamFile(String fileName, String mime) {
+            if (fileName == null || fileName.trim().isEmpty()) return "err:文件名不能为空";
+            try {
+                File dir = new File(getCacheDir(), "export-tmp");
+                if (!dir.exists() && !dir.mkdirs()) return "err:无法创建临时目录";
+                // 目录里只保留本次会话的临时文件，避免历史残留
+                File[] stale = dir.listFiles();
+                if (stale != null) {
+                    for (File f : stale) {
+                        //noinspection ResultOfMethodCallIgnored
+                        f.delete();
+                    }
+                }
+                File tmp = new File(dir, "export-" + System.currentTimeMillis() + ".tmp");
+                FileOutputStream out = new FileOutputStream(tmp);
+                int token = streamSeq++;
+                streams.put(token, new StreamWrite(fileName, mime, tmp, out));
+                return "ok:" + token;
+            } catch (Throwable t) {
+                return "err:" + t.getClass().getSimpleName() + (t.getMessage() == null ? "" : ":" + t.getMessage());
+            }
+        }
+
+        /** 追加一块（base64）；返回累计写入字节数。 */
+        @JavascriptInterface
+        public String appendStreamFile(int token, String base64) {
+            StreamWrite sw = streams.get(token);
+            if (sw == null) return "err:写入会话不存在";
+            if (sw.broken) return "err:会话已失效";
+            if (base64 == null || base64.isEmpty()) return "ok:" + sw.bytes;
+            try {
+                byte[] chunk = Base64.decode(base64, Base64.DEFAULT);
+                sw.out.write(chunk);
+                sw.bytes += chunk.length;
+                return "ok:" + sw.bytes;
+            } catch (Throwable t) {
+                sw.broken = true;
+                return "err:" + t.getClass().getSimpleName() + (t.getMessage() == null ? "" : ":" + t.getMessage());
+            }
+        }
+
+        /** 2026-12-09：回收所有未完成的流式会话（避免句柄/临时文件泄漏）。 */
+        void releaseStreams() {
+            java.util.List<Integer> tokens;
+            synchronized (streams) {
+                tokens = new java.util.ArrayList<Integer>(streams.keySet());
+            }
+            for (Integer token : tokens) {
+                endStreamFile(token == null ? -1 : token, false);
+            }
+        }
+
+        /** 结束写入。commit=true 时把临时文件搬进「下载」目录并返回路径。 */
+        @JavascriptInterface
+        public String endStreamFile(int token, boolean commit) {
+            StreamWrite sw = streams.remove(token);
+            if (sw == null) return "err:写入会话不存在";
+            try {
+                sw.out.flush();
+                try {
+                    sw.out.getFD().sync();
+                } catch (Throwable ignored) {
+                }
+                sw.out.close();
+            } catch (Throwable ignored) {
+            }
+            if (!commit || sw.broken) {
+                //noinspection ResultOfMethodCallIgnored
+                sw.tmpFile.delete();
+                return sw.broken ? "err:写入过程中出错，已取消" : "err:已取消";
+            }
+            try {
+                String safeName = sanitizeFileName(sw.fileName);
+                String safeMime = (sw.mime == null || sw.mime.trim().isEmpty())
+                        ? "application/octet-stream" : sw.mime.trim();
+                java.io.FileInputStream in = new java.io.FileInputStream(sw.tmpFile);
+                try {
+                    if (Build.VERSION.SDK_INT >= 29) {
+                        return saveStreamViaMediaStore(safeName, safeMime, in, sw.bytes);
+                    }
+                    return saveStreamViaPublicDir(safeName, in, sw.bytes);
+                } finally {
+                    try {
+                        in.close();
+                    } catch (Throwable ignored) {
+                    }
+                }
+            } catch (Throwable t) {
+                return "err:" + t.getClass().getSimpleName() + (t.getMessage() == null ? "" : ":" + t.getMessage());
+            } finally {
+                //noinspection ResultOfMethodCallIgnored
+                sw.tmpFile.delete();
+            }
+        }
+
+        /** 流式写入 MediaStore（API 29+）：边读边写，内存恒定。 */
+        private String saveStreamViaMediaStore(String fileName, String mime, java.io.InputStream in, long total) {
+            ContentResolver resolver = getContentResolver();
+            Uri collection = downloadsCollection();
+            String finalName = uniqueNameInDownloads(fileName);
+
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.MediaColumns.DISPLAY_NAME, finalName);
+            values.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+            values.put("relative_path", Environment.DIRECTORY_DOWNLOADS + "/" + SAVE_DIR_NAME);
+            values.put("is_pending", 1);
+
+            Uri item = resolver.insert(collection, values);
+            if (item == null) return "err:无法创建下载文件（MediaStore 返回空）";
+
+            OutputStream out = null;
+            try {
+                out = resolver.openOutputStream(item);
+                if (out == null) {
+                    resolver.delete(item, null, null);
+                    return "err:无法写入下载文件";
+                }
+                byte[] buf = new byte[64 * 1024];
+                int n;
+                long written = 0;
+                while ((n = in.read(buf)) > 0) {
+                    out.write(buf, 0, n);
+                    written += n;
+                }
+                out.flush();
+                if (total > 0 && written != total) {
+                    try {
+                        resolver.delete(item, null, null);
+                    } catch (Throwable ignored) {
+                    }
+                    return "err:写入字节数不一致（" + written + "/" + total + "）";
+                }
+            } catch (IOException e) {
+                try {
+                    resolver.delete(item, null, null);
+                } catch (Throwable ignored) {
+                }
+                return "err:写入失败:" + e.getClass().getSimpleName();
+            } finally {
+                if (out != null) {
+                    try {
+                        out.close();
+                    } catch (IOException ignored) {
+                    }
+                }
+            }
+
+            ContentValues done = new ContentValues();
+            done.put("is_pending", 0);
+            resolver.update(item, done, null, null);
+            return "ok:" + publicFilePath(finalName);
+        }
+
+        /** 流式写入公共 Downloads（API 24–28）。 */
+        @SuppressWarnings("deprecation")
+        private String saveStreamViaPublicDir(String fileName, java.io.InputStream in, long total) {
+            if (checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                    != PackageManager.PERMISSION_GRANTED) {
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (Build.VERSION.SDK_INT < 29) {
+                            requestPermissions(
+                                    new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE},
+                                    REQ_WRITE_STORAGE);
+                        }
+                    }
+                });
+                return "err:需要存储权限，已弹出授权；授权后请重试导出";
+            }
+            File dir = new File(Environment.getExternalStoragePublicDirectory(
+                    Environment.DIRECTORY_DOWNLOADS), SAVE_DIR_NAME);
+            if (!dir.exists() && !dir.mkdirs()) return "err:无法创建下载目录";
+            File target = new File(dir, uniqueNameInDir(dir, fileName));
+            FileOutputStream out = null;
+            try {
+                out = new FileOutputStream(target);
+                byte[] buf = new byte[64 * 1024];
+                int n;
+                long written = 0;
+                while ((n = in.read(buf)) > 0) {
+                    out.write(buf, 0, n);
+                    written += n;
+                }
+                out.flush();
+                if (total > 0 && written != total) {
+                    //noinspection ResultOfMethodCallIgnored
+                    target.delete();
+                    return "err:写入字节数不一致（" + written + "/" + total + "）";
+                }
+                return "ok:" + target.getAbsolutePath();
+            } catch (IOException e) {
+                //noinspection ResultOfMethodCallIgnored
+                target.delete();
+                return "err:写入失败:" + e.getClass().getSimpleName();
+            } finally {
+                if (out != null) {
+                    try {
+                        out.close();
+                    } catch (IOException ignored) {
+                    }
+                }
             }
         }
 
@@ -1587,8 +1832,21 @@ public class MainActivity extends Activity {
         }
     }
 
+    /**
+     * 2026-12-09 审计修复：清理未完成的流式导出会话。
+     *
+     * 若 JS 侧调用 beginStreamFile 后崩溃/刷新/被杀，不会走 endStreamFile，
+     * 那么 streams 里的 FileOutputStream 与临时文件就一直挂着（句柄泄漏）。
+     * 在 onDestroy 与 WebView 重载时统一回收。
+     */
+    private void releaseAllStreams() {
+        if (fileBridgeRef == null) return;
+        fileBridgeRef.releaseStreams();
+    }
+
     @Override
     protected void onDestroy() {
+        releaseAllStreams();
         aiExecutor.shutdownNow();
         for (HttpURLConnection conn : aiConnections.values()) {
             try {

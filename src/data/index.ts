@@ -819,6 +819,7 @@ export {
   getGenerationJob,
   createGenerationJob,
   updateGenerationJob,
+  appendGenerationJobBatch,
   appendGenerationJobResult,
   appendGenerationJobFailed,
   getGenerationJobPendingTargets,

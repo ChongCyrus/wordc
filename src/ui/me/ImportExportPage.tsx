@@ -6,7 +6,6 @@ import {
   importMigration,
   createFactsPreBackup,
   FULL_BACKUP_MAX_BYTES,
-  LIGHT_BACKUP_MAX_BYTES,
   exportRootEtymologyBundleText,
   importRootEtymologyBundle,
   isRootEtymologyBundle,
@@ -31,7 +30,7 @@ import {
   datedFileName,
   pickTextFile,
   readFileAsText,
-  saveBlobFile,
+  saveBlobFileStreaming,
   saveResultMessage,
 } from '../../app/utils/files'
 import { BRAND } from '../../app/brand'
@@ -57,31 +56,42 @@ export default function ImportExportPage() {
     setBusy(complete ? '完整备份…' : '导出中…')
     try {
       /*
-       * 2026-12-09 P0 修复：导出学习进度会导致 App 直接崩溃。
+       * 2026-12-09 导出崩溃（P0）的最终方案：
        *
-       * 根因：手动导出走 `exportMigration` + `saveBlobFile`，其中
-       *  1) `stableStringify(file)` 是**同步**递归，在最坏情况下递归深度/中间串膨胀；
-       *  2) `blobToBase64` 先 `blob.arrayBuffer()` 再逐字节拼字符串，
-       *     同时持有 Uint8Array + base64 字符串（约 1.85 倍体积），
-       *     再加上 Blob 本身与原始 JSON 文本 → 峰值内存约原文数的 4–5 倍；
-       *  3) 学习进度导出**没有体积上限保护**（完整备份才有 maxBytes）。
-       * 数据量大时 WebView 进程 OOM，浏览器直接杀进程 → 表现为「导出中崩溃」。
+       * 原问题：同步 stableStringify + 一次性 blobToBase64（峰值约原文 4–5 倍）
+       * + 轻量导出无体积上限 → 数据量大时 WebView OOM 崩溃。
        *
-       * 修复：
-       *  - 改用 `exportMigrationText`（异步分片的 stableStringifyAsync，让出主线程）
-       *  - **两条路径都加体积上限**：学习进度用 LIGHT_BACKUP_MAX_BYTES
-       *  - 超限时抛 MigrationTooLargeError，UI 提示而不是 OOM
+       * 现在分两步都做流式：
+       *  1) 序列化用 exportMigrationText（异步分片，每 ~128KB 让出主线程）
+       *  2) 写盘用 saveBlobFileStreaming（按 1MB 切片逐块交给原生，内存恒定）
+       * 因此**轻量导出取消体积上限**（备份恰恰在大数据时最需要）；
+       * 完整备份仍保留 64MB 上限（含全量引申图/内容包，且有分项导出替代路径）。
        */
-      const maxBytes = complete ? FULL_BACKUP_MAX_BYTES : LIGHT_BACKUP_MAX_BYTES
       const text = await exportMigrationText(
         complete
-          ? { includeDerivationMaps: true, includeContentPacks: true, maxBytes }
-          : { maxBytes },
+          ? {
+              includeDerivationMaps: true,
+              includeContentPacks: true,
+              // 完整备份仍保留上限：它含全量引申图/内容包，量级与轻量包不同，
+              // 且超限有「分项导出」替代路径。轻量包已取消上限（流式写入，任意大小可导）。
+              maxBytes: FULL_BACKUP_MAX_BYTES,
+            }
+          : {},
       )
-      const result = await saveBlobFile(
-        new Blob([text], { type: 'application/json' }),
+      /*
+       * 2026-12-09 审计补充：大文件写入期间给用户进度反馈。
+       * 此前没有任何进度，几十 MB 导出时界面像卡死（用户会以为又要崩）。
+       */
+      const blob = new Blob([text], { type: 'application/json' })
+      const result = await saveBlobFileStreaming(
+        blob,
         datedFileName(`${BRAND.shortName}-${complete ? '完整备份' : '学习进度'}`, 'migration.json'),
         'application/json',
+        (written, total) => {
+          if (total <= 0) return
+          const pct = Math.min(100, Math.round((written / total) * 100))
+          setBusy(`${complete ? '完整备份' : '导出中'} ${pct}%`)
+        },
       )
       const info = saveResultMessage(result)
       if (info.ok) toast.success(info.message)
@@ -178,7 +188,7 @@ export default function ImportExportPage() {
     setBusy('导出诊断…')
     try {
       const payload = await buildSafetyDiagnosticsText()
-      const saved = await saveBlobFile(
+      const saved = await saveBlobFileStreaming(
         new Blob([payload], { type: 'application/json' }),
         datedFileName('数据安全诊断', 'data-safety-diagnostics.json'),
         'application/json',
@@ -197,7 +207,7 @@ export default function ImportExportPage() {
     setBusy('导出词根缀源…')
     try {
       const text = await exportRootEtymologyBundleText()
-      const saved = await saveBlobFile(
+      const saved = await saveBlobFileStreaming(
         new Blob([text], { type: 'application/json' }),
         datedFileName('词根缀源', 'root-etymology.json'),
         'application/json',
@@ -255,7 +265,7 @@ export default function ImportExportPage() {
     setBusy('导出本义助记…')
     try {
       const blob = await exportCoreSenseMnemonicJson()
-      const saved = await saveBlobFile(blob, coreSenseMnemonicFileName(), 'application/json')
+      const saved = await saveBlobFileStreaming(blob, coreSenseMnemonicFileName(), 'application/json')
       const info = saveResultMessage(saved)
       if (info.ok) toast.success(info.message)
       else toast.error(info.message)
@@ -291,7 +301,7 @@ export default function ImportExportPage() {
     setBusy('导出引申图…')
     try {
       const bundle = await exportAllDerivationMaps()
-      const saved = await saveBlobFile(
+      const saved = await saveBlobFileStreaming(
         new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' }),
         datedFileName(`${BRAND.shortName}-引申图`, 'derivation-bundle.json'),
         'application/json',

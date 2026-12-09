@@ -5,7 +5,6 @@ import {
   exportAllDerivationMaps,
   exportMigrationText,
   FULL_BACKUP_MAX_BYTES,
-  LIGHT_BACKUP_MAX_BYTES,
   applyCoreSenseMnemonicImportParsed,
   buildCoreSenseMnemonicExport,
   coreSenseMnemonicFileName,
@@ -85,6 +84,7 @@ import {
   datedFileName,
   pickTextFile,
   readFileAsText,
+  saveBlobFileStreaming,
   saveBlobFile,
   saveResultMessage,
 } from '../../app/utils/files'
@@ -569,7 +569,7 @@ export default function MePage() {
         scope === 'deck' && currentDeckId ? { deckId: currentDeckId } : {},
       )
       const blob = new Blob([text], { type: 'application/json' })
-      const result = await saveBlobFile(
+      const result = await saveBlobFileStreaming(
         blob,
         datedFileName(`${BRAND.shortName}-词根缀源`, 'root-etymology.json'),
         'application/json',
@@ -666,14 +666,18 @@ export default function MePage() {
        * 2026-12-09 与 ImportExportPage 同一处 P0 修复：
        * 改用异步分片 stringify，并给轻量导出加体积上限（此前为 undefined → 无保护 → OOM 崩溃）。
        */
-      const maxBytes = complete ? FULL_BACKUP_MAX_BYTES : LIGHT_BACKUP_MAX_BYTES
+      // 2026-12-09（用户决策）：流式写入后取消轻量上限，任意大小可导出。
       const text = await exportMigrationText(
         complete
-          ? { includeDerivationMaps: true, includeContentPacks: true, maxBytes }
-          : { maxBytes },
+          ? {
+              includeDerivationMaps: true,
+              includeContentPacks: true,
+              maxBytes: FULL_BACKUP_MAX_BYTES,
+            }
+          : {},
       )
       const blob = new Blob([text], { type: 'application/json' })
-      const result = await saveBlobFile(
+      const result = await saveBlobFileStreaming(
         blob,
         datedFileName(
           `${BRAND.shortName}-${complete ? '完整备份' : '学习进度'}`,
@@ -699,7 +703,7 @@ export default function MePage() {
     try {
       const bundle = await exportAllDerivationMaps()
       const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' })
-      const result = await saveBlobFile(
+      const result = await saveBlobFileStreaming(
         blob,
         datedFileName(`${BRAND.shortName}-引申图`, 'derivation-bundle.json'),
         'application/json',
@@ -760,7 +764,7 @@ export default function MePage() {
     try {
       const deckId = coreExportScope === 'deck' && currentDeckId ? currentDeckId : undefined
       const blob = await exportCoreSenseMnemonicJson(deckId ? { deckId } : {})
-      const result = await saveBlobFile(blob, coreSenseMnemonicFileName(), 'application/json')
+      const result = await saveBlobFileStreaming(blob, coreSenseMnemonicFileName(), 'application/json')
       const info = saveResultMessage(result)
       if (!info.ok) {
         toast.error(info.message)
@@ -1440,7 +1444,7 @@ export default function MePage() {
       })
       if (!built.ok || !built.manifest) throw new Error(built.error ?? 'IDB 回退缓存构建失败')
       const text = await buildRollbackMigrationText()
-      const saved = await saveBlobFile(
+      const saved = await saveBlobFileStreaming(
         new Blob([text], { type: 'application/json' }),
         datedFileName('0.10回退包', 'momo-0.10-rollback.json'),
         'application/json',

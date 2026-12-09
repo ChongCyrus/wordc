@@ -6,7 +6,6 @@ import {
   isNativeHttpAvailable,
   ensureBuiltinDecks,
   exportMigrationText,
-  LIGHT_BACKUP_MAX_BYTES,
   importMigration,
   getLearningWriteSource,
   createFactsPreBackup,
@@ -61,7 +60,7 @@ import {
   datedFileName,
   pickTextFile,
   readFileAsText,
-  saveBlobFile,
+  saveBlobFileStreaming,
   saveResultMessage,
 } from '../../app/utils/files'
 import { APP_VERSION } from '../../app/version'
@@ -129,9 +128,10 @@ export default function SettingsPage() {
   const handleExportMigration = async () => {
     try {
       // 2026-12-09 同一处 P0：异步分片 + 体积上限（此前无上限，数据量大时 OOM 崩溃）
-      const text = await exportMigrationText({ maxBytes: LIGHT_BACKUP_MAX_BYTES })
+      // 2026-12-09（用户决策）：流式写入后不设上限，任意大小可导出。
+      const text = await exportMigrationText({})
       const blob = new Blob([text], { type: 'application/json' })
-      const result = await saveBlobFile(
+      const result = await saveBlobFileStreaming(
         blob,
         datedFileName(`${BRAND.shortName}-学习进度`, 'migration.json'),
         'application/json',

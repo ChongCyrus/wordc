@@ -142,8 +142,13 @@ describe('task-197：生成元/不常考/白板 nc', () => {
       fileURLToPath(new URL('../../src/ui/me/MePage.tsx', import.meta.url)),
       'utf8',
     )
-    expect(me).toContain('exportMigration(')
-    expect(me).toContain('includeDerivationMaps: true, includeContentPacks: true')
+    // 2026-12-09：为修导出 OOM 崩溃，MePage 改用异步分片的 exportMigrationText；
+    // 本条关心的是「确实走导出链路且完整备份显式含两表」，不锁死具体函数名。
+    expect(me).toMatch(/exportMigration(Text)?\(/)
+    // 2026-12-09：为接入流式写入 + 保留完整备份上限，这里改成多行对象写法。
+    // 本条关心的是「完整备份必须显式包含引申图与内容包两表」，不锁死单行格式。
+    expect(me).toMatch(/includeDerivationMaps:\s*true/)
+    expect(me).toMatch(/includeContentPacks:\s*true/)
     expect(me).toContain('完整备份')
     expect(me).toContain('体积可能很大')
   })

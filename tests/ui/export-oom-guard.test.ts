@@ -16,20 +16,40 @@ const page = readFileSync('src/ui/me/ImportExportPage.tsx', 'utf8')
 const data = readFileSync('src/data/import-export.ts', 'utf8')
 const files = readFileSync('src/app/utils/files.ts', 'utf8')
 
-describe('① 学习进度导出必须有体积上限', () => {
-  it('定义 LIGHT_BACKUP_MAX_BYTES', () => {
-    expect(data).toContain('export const LIGHT_BACKUP_MAX_BYTES')
+describe('① 流式分片写入：任意大小可导出（2026-12-09 用户决策：取消轻量上限）', () => {
+  const filesNow = readFileSync('src/app/utils/files.ts', 'utf8')
+
+  it('提供 saveBlobFileStreaming（分块 base64 + 原生逐块落盘）', () => {
+    expect(filesNow).toContain('export async function saveBlobFileStreaming')
+    expect(filesNow).toContain('STREAM_CHUNK_BYTES')
   })
 
-  it('轻量导出也传 maxBytes（此前为 undefined，无保护）', () => {
-    expect(page).toContain('const maxBytes = complete ? FULL_BACKUP_MAX_BYTES : LIGHT_BACKUP_MAX_BYTES')
-    // 反向断言：不能出现「轻量路径不传 maxBytes」的旧写法
-    expect(page).not.toContain(': undefined,\n      )')
+  it('按 1MB 分片，内存峰值与总大小无关', () => {
+    expect(filesNow).toContain('const STREAM_CHUNK_BYTES = 1024 * 1024')
+    expect(filesNow).toContain('blob.slice(offset')
   })
 
-  it('超限走 MigrationTooLargeError（提示而非崩溃）', () => {
-    expect(data).toContain('export class MigrationTooLargeError')
-    expect(data).toContain('超过安全上限')
+  it('三处导出入口改用流式保存', () => {
+    for (const f of ['src/ui/me/ImportExportPage.tsx', 'src/ui/me/MePage.tsx', 'src/ui/me/SettingsPage.tsx']) {
+      const src = readFileSync(f, 'utf8')
+      expect(src, f).toContain('saveBlobFileStreaming')
+    }
+  })
+
+  it('轻量导出不再设体积上限（用户决策：备份在大数据时最需要）', () => {
+    expect(page).not.toContain('const maxBytes = complete ? FULL_BACKUP_MAX_BYTES : LIGHT_BACKUP_MAX_BYTES')
+    expect(page).toContain(': {},')
+  })
+
+  it('完整备份仍保留上限（含引申图/内容包，量级不同且有分项导出替代）', () => {
+    expect(page).toContain('maxBytes: FULL_BACKUP_MAX_BYTES')
+  })
+
+  it('原生侧提供流式三接口', () => {
+    const java = readFileSync('tools/apk/src/com/dsh/momoreword/MainActivity.java', 'utf8')
+    expect(java).toContain('public String beginStreamFile(')
+    expect(java).toContain('public String appendStreamFile(')
+    expect(java).toContain('public String endStreamFile(')
   })
 })
 
@@ -67,12 +87,13 @@ describe('④ 同类扫描：所有导出入口都不得走同步无上限路径
     expect(settingsPage).not.toContain('await exportMigration(')
   })
 
-  it('MePage 的导出（含完整备份）也走异步分片 + 上限', () => {
+  it('MePage 的导出也走异步分片 + 流式保存', () => {
     expect(mePage).toContain('exportMigrationText')
-    expect(mePage).toContain('LIGHT_BACKUP_MAX_BYTES')
+    expect(mePage).toContain('saveBlobFileStreaming')
   })
 
-  it('SettingsPage 的导出也加上限', () => {
-    expect(settingsPage).toContain("exportMigrationText({ maxBytes: LIGHT_BACKUP_MAX_BYTES })")
+  it('SettingsPage 的导出也走异步分片 + 流式保存', () => {
+    expect(settingsPage).toContain('exportMigrationText')
+    expect(settingsPage).toContain('saveBlobFileStreaming')
   })
 })

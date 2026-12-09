@@ -9,7 +9,7 @@ import { getDb } from '../db'
 import { getEffectiveContent } from '../packs.repo'
 import {
   appendGenerationJobFailed,
-  appendGenerationJobResult,
+  appendGenerationJobBatch,
   getGenerationJob,
   updateGenerationJob,
   type GenerationJob,
@@ -182,16 +182,28 @@ export async function runGenerationJob(opts: RunGenerationJobOptions): Promise<R
     }
     const chunks = chunkMultiObjectSources(sources, batchSize)
     let cursor = 0
+    // 每处理 N 块才查一次暂停状态（减少并发下的 DB 读排队）
+    const PAUSE_POLL_EVERY = 2
+    let pollTick = 0
     const worker = async () => {
       while (true) {
         if (opts.deps?.signal?.aborted) {
           canceled = true
           return
         }
-        const current = (await getGenerationJob(job.id))?.status
-        if (current === 'paused') {
-          paused = true
-          return
+        /*
+         * 2026-12-09 性能：暂停状态检查原先每轮都读一次整条 job（含 results 全量），
+         * 8 个 worker 同时读同一条记录同样会排队。
+         * 改为抽样检查（每处理若干块才查一次），暂停仍能被及时发现，
+         * 但省掉大量重复读。
+         */
+        pollTick += 1
+        if (pollTick % PAUSE_POLL_EVERY === 1) {
+          const current = (await getGenerationJob(job.id))?.status
+          if (current === 'paused') {
+            paused = true
+            return
+          }
         }
         const index = cursor
         cursor += 1
@@ -216,28 +228,29 @@ export async function runGenerationJob(opts: RunGenerationJobOptions): Promise<R
           total: usage.total + chunkResult.usage.total,
         }
         costYuan = estimateCost(usage, opts.config.model)
+        /*
+         * 2026-12-09 性能修复（用户反馈「并发 8 与并发 1 无差别」）：
+         * 原实现对**每个词**分别 appendGenerationJobResult / Failed，
+         * 每次都是「读整条 job → 追加 → 写回」，SQLite 下走原生桥往返，
+         * 且 results 越长写回越慢 → 8 个 worker 互相排队，并发收益被抵消。
+         * 现改为**收集本块结果后一次读写**（appendGenerationJobBatch）。
+         */
+        const batchResults: GenerationJob['results'] = []
+        const batchFailed: { wordId?: string; headword?: string; message: string; code?: string }[] = []
         for (const item of chunkResult.items) {
           const targetKey = item.targetKey ?? `${kind}:${item.wordId}`
           const target = targetByKey.get(targetKey)
           items.push({ ...item, kind: kind as MultiObjectAdapterKind, targetKey })
           processed += 1
           if (item.error) {
-            await appendGenerationJobFailed(job.id, { wordId: item.wordId, message: item.error, code: kind })
+            batchFailed.push({ wordId: item.wordId, message: item.error, code: kind })
           } else if (!seen.has(targetKey)) {
             seen.add(targetKey)
             /*
-             * 2026-12-08 用户需求：改为「两阶段」——生成只产结果，应用由用户在任务详情页触发。
-             * 原因：批量 AI 结果质量参差（实测失败 10/50），直接写库会连错标一起写进去。
-             * 因此这里**默认不调用 applyItem**，只把 payload 存进结果，等用户筛选后应用。
-             * 例外：autoApply=true 时保持旧行为（立即写回），供不想逐条看的场景使用。
+             * 两阶段：生成只产结果，应用由用户在任务详情页触发（rare-meanings）；
+             * nc 自 0.23.0 起仍是「生成即写回」，由适配器 autoApplyByDefault 声明。
              */
             let appliedInfo: { applied?: boolean; appliedAt?: number; appliedAdded?: number } = {}
-            /*
-             * 2026-12-08：默认行为按适配器声明决定，而不是一律两阶段。
-             * nc 自 0.23.0 起就是「生成即写回」，属既有契约（有回归测试），
-             * 不能在引入两阶段时被悄悄改掉；rare-meanings 才需要先看后应用。
-             * opts.autoApply 显式传值时优先（true/false 都能覆盖默认）。
-             */
             const shouldAutoApply =
               opts.autoApply !== undefined ? opts.autoApply : adapter.autoApplyByDefault === true
             if (shouldAutoApply && adapter.applyItem) {
@@ -249,33 +262,29 @@ export async function runGenerationJob(opts: RunGenerationJobOptions): Promise<R
                 }, item.payload)
                 appliedInfo = { applied: true, appliedAt: Date.now() }
               } catch (error) {
-                await appendGenerationJobFailed(job.id, {
+                batchFailed.push({
                   wordId: item.wordId,
                   message: error instanceof Error ? error.message : '写回失败',
                   code: kind,
                 })
               }
             }
-            await appendGenerationJobResult(job.id, {
+            batchResults.push({
               wordId: item.wordId,
               headword: target?.headword,
               kind,
-              result: {
-                wordId: item.wordId,
-                headword: target?.headword,
-                kind,
-                at: Date.now(),
-                targetKey,
-                // 保存生成内容本体：任务详情页要展示，应用时要按它写库
-                payload: item.payload,
-                ...appliedInfo,
-              },
+              at: Date.now(),
+              targetKey,
+              // 保存生成内容本体：任务详情页要展示，应用时要按它写库
+              payload: item.payload,
+              ...appliedInfo,
             })
           }
         }
-        await updateGenerationJob(job.id, {
+        await appendGenerationJobBatch(job.id, {
+          results: batchResults,
+          failed: batchFailed,
           cursor: Math.min(targets.length, initialCursor + processed),
-          status: 'running',
         })
         if (opts.config.maxCostPerRun > 0 && costYuan > opts.config.maxCostPerRun) {
           throw new Error(`AI_COST_LIMIT：本任务已用 ¥${costYuan.toFixed(3)}，超过上限 ¥${opts.config.maxCostPerRun.toFixed(3)}`)

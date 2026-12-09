@@ -458,3 +458,36 @@ export async function prepareRetryFailedGenerationJob(
   return { targetKeys, cleared: failed.length - remainingFailed.length }
 }
 
+
+/**
+ * 2026-12-09 用户反馈「并发 8 和并发 1 感觉一样」的性能修复。
+ *
+ * 原因：runner 的每个 worker 处理完一批后，对**每个词**分别调用
+ * `appendGenerationJobResult` / `appendGenerationJobFailed`，
+ * 而这两个函数内部都是「读整条 job → 追加 → 写回」。
+ * SQLite 模式下每次都是原生桥往返，且 results 数组越长写回越慢；
+ * 8 个 worker 并发写同一条 job 记录会互相排队，并发收益被抵消。
+ *
+ * 现在提供批量入口：**一次读、一次写**，把一块内的所有结果/失败合并提交。
+ */
+export async function appendGenerationJobBatch(
+  id: string,
+  batch: {
+    results?: GenerationJob['results']
+    failed?: GenerationJobFailedItem[]
+    cursor?: number
+  },
+): Promise<GenerationJob> {
+  const job = await getGenerationJob(id)
+  if (!job) throw new Error(`生成任务不存在：${id}`)
+  const nextResults =
+    batch.results && batch.results.length > 0 ? [...job.results, ...batch.results] : job.results
+  const nextFailed =
+    batch.failed && batch.failed.length > 0 ? [...job.failed, ...batch.failed] : job.failed
+  const patch: Record<string, unknown> = {}
+  if (nextResults !== job.results) patch.results = nextResults.slice(-5000)
+  if (nextFailed !== job.failed) patch.failed = nextFailed.slice(-2000)
+  if (batch.cursor != null) patch.cursor = Math.max(job.cursor, batch.cursor)
+  if (Object.keys(patch).length === 0) return job
+  return updateGenerationJob(id, patch as never)
+}
