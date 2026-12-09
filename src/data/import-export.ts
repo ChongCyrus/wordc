@@ -83,6 +83,19 @@ export interface ExportOptions {
 /** 完整备份安全上限（0.16.0：真机完整备份 21.2MB，提高到 64MB；仍防极端 OOM，超过则引导分项导出） */
 export const FULL_BACKUP_MAX_BYTES = 64 * 1024 * 1024
 
+/**
+ * 2026-12-09：「导出学习进度」的安全上限。
+ *
+ * 该路径此前**完全没有上限**（只有完整备份有），数据量一大就在
+ * 同步 stableStringify + blob→base64（约 1.85 倍）+ Blob 多副本叠加下 OOM，
+ * 表现为「导出中 App 直接崩溃」。
+ *
+ * 取值依据：轻量包只含词库+学习状态+设置，不含引申图/内容包；
+ * 真机正常量级在 10MB 以内。给到 32MB 留足余量，同时远低于
+ * WebView 单进程可用内存的安全边界（base64 峰值约为原文 2.5–3 倍）。
+ */
+export const LIGHT_BACKUP_MAX_BYTES = 32 * 1024 * 1024
+
 export class MigrationTooLargeError extends Error {
   readonly estimatedBytes: number
   readonly maxBytes: number

@@ -43,21 +43,38 @@ export function isNativeApk(): boolean {
 }
 
 /** 标准 base64 编码（浏览器 / Node 均可用，不依赖 btoa） */
+/**
+ * 字节数组 → base64。
+ *
+ * 2026-12-09：改为**分块拼接**。原实现逐字符 `output += ...`，
+ * 在 JS 引擎里会产生大量中间字符串（每次拼接都可能重新分配），
+ * 大文件（数十 MB）时内存峰值远超 base64 本身的 1.33 倍，是导出崩溃的放大器之一。
+ * 现在按固定块生成后 join，显著降低峰值与耗时。
+ */
 export function bytesToBase64(bytes: Uint8Array): string {
   const table = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
-  let output = ''
-  for (let index = 0; index < bytes.length; index += 3) {
-    const byte1 = bytes[index] ?? 0
-    const hasByte2 = index + 1 < bytes.length
-    const hasByte3 = index + 2 < bytes.length
-    const byte2 = hasByte2 ? (bytes[index + 1] ?? 0) : 0
-    const byte3 = hasByte3 ? (bytes[index + 2] ?? 0) : 0
-    output += table[byte1 >> 2]
-    output += table[((byte1 & 0x03) << 4) | (byte2 >> 4)]
-    output += hasByte2 ? table[((byte2 & 0x0f) << 2) | (byte3 >> 6)] : '='
-    output += hasByte3 ? table[byte3 & 0x3f] : '='
+  // 每块 3 的倍数，保证块边界与 base64 的 4 字符对齐
+  const CHUNK = 3 * 8192
+  const parts: string[] = []
+  for (let start = 0; start < bytes.length; start += CHUNK) {
+    const end = Math.min(start + CHUNK, bytes.length)
+    let chunk = ''
+    for (let index = start; index < end; index += 3) {
+      const byte1 = bytes[index] ?? 0
+      const hasByte2 = index + 1 < bytes.length
+      const hasByte3 = index + 2 < bytes.length
+      const byte2 = hasByte2 ? (bytes[index + 1] ?? 0) : 0
+      const byte3 = hasByte3 ? (bytes[index + 2] ?? 0) : 0
+      // 用 at() 显式取字符，规避 noUncheckedIndexedAccess 的 undefined 推断
+      chunk +=
+        (table.at(byte1 >> 2) ?? 'A') +
+        (table.at(((byte1 & 0x03) << 4) | (byte2 >> 4)) ?? 'A') +
+        (hasByte2 ? (table.at(((byte2 & 0x0f) << 2) | (byte3 >> 6)) ?? 'A') : '=') +
+        (hasByte3 ? (table.at(byte3 & 0x3f) ?? 'A') : '=')
+    }
+    parts.push(chunk)
   }
-  return output
+  return parts.join('')
 }
 
 /** Blob → base64（无 data: 前缀） */

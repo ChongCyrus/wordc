@@ -3,8 +3,9 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import type { ImportReport } from '../../core'
 import {
   exportAllDerivationMaps,
-  exportMigration,
+  exportMigrationText,
   FULL_BACKUP_MAX_BYTES,
+  LIGHT_BACKUP_MAX_BYTES,
   applyCoreSenseMnemonicImportParsed,
   buildCoreSenseMnemonicExport,
   coreSenseMnemonicFileName,
@@ -661,11 +662,17 @@ export default function MePage() {
   const handleExportMigration = async (complete = false) => {
     setExporting(true)
     try {
-      const blob = await exportMigration(
+      /*
+       * 2026-12-09 与 ImportExportPage 同一处 P0 修复：
+       * 改用异步分片 stringify，并给轻量导出加体积上限（此前为 undefined → 无保护 → OOM 崩溃）。
+       */
+      const maxBytes = complete ? FULL_BACKUP_MAX_BYTES : LIGHT_BACKUP_MAX_BYTES
+      const text = await exportMigrationText(
         complete
-          ? { includeDerivationMaps: true, includeContentPacks: true, maxBytes: FULL_BACKUP_MAX_BYTES }
-          : undefined,
+          ? { includeDerivationMaps: true, includeContentPacks: true, maxBytes }
+          : { maxBytes },
       )
+      const blob = new Blob([text], { type: 'application/json' })
       const result = await saveBlobFile(
         blob,
         datedFileName(

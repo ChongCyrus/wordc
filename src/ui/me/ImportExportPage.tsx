@@ -2,10 +2,11 @@ import { useState } from 'react'
 import { useSettings } from '../../app/hooks/useSettings'
 import { useNavigate } from 'react-router-dom'
 import {
-  exportMigration,
+  exportMigrationText,
   importMigration,
   createFactsPreBackup,
   FULL_BACKUP_MAX_BYTES,
+  LIGHT_BACKUP_MAX_BYTES,
   exportRootEtymologyBundleText,
   importRootEtymologyBundle,
   isRootEtymologyBundle,
@@ -55,13 +56,30 @@ export default function ImportExportPage() {
   const saveExport = async (complete: boolean) => {
     setBusy(complete ? '完整备份…' : '导出中…')
     try {
-      const blob = await exportMigration(
+      /*
+       * 2026-12-09 P0 修复：导出学习进度会导致 App 直接崩溃。
+       *
+       * 根因：手动导出走 `exportMigration` + `saveBlobFile`，其中
+       *  1) `stableStringify(file)` 是**同步**递归，在最坏情况下递归深度/中间串膨胀；
+       *  2) `blobToBase64` 先 `blob.arrayBuffer()` 再逐字节拼字符串，
+       *     同时持有 Uint8Array + base64 字符串（约 1.85 倍体积），
+       *     再加上 Blob 本身与原始 JSON 文本 → 峰值内存约原文数的 4–5 倍；
+       *  3) 学习进度导出**没有体积上限保护**（完整备份才有 maxBytes）。
+       * 数据量大时 WebView 进程 OOM，浏览器直接杀进程 → 表现为「导出中崩溃」。
+       *
+       * 修复：
+       *  - 改用 `exportMigrationText`（异步分片的 stableStringifyAsync，让出主线程）
+       *  - **两条路径都加体积上限**：学习进度用 LIGHT_BACKUP_MAX_BYTES
+       *  - 超限时抛 MigrationTooLargeError，UI 提示而不是 OOM
+       */
+      const maxBytes = complete ? FULL_BACKUP_MAX_BYTES : LIGHT_BACKUP_MAX_BYTES
+      const text = await exportMigrationText(
         complete
-          ? { includeDerivationMaps: true, includeContentPacks: true, maxBytes: FULL_BACKUP_MAX_BYTES }
-          : undefined,
+          ? { includeDerivationMaps: true, includeContentPacks: true, maxBytes }
+          : { maxBytes },
       )
       const result = await saveBlobFile(
-        blob,
+        new Blob([text], { type: 'application/json' }),
         datedFileName(`${BRAND.shortName}-${complete ? '完整备份' : '学习进度'}`, 'migration.json'),
         'application/json',
       )

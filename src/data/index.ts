@@ -439,6 +439,7 @@ export {
   exportMigrationText,
   estimateMigrationBytes,
   FULL_BACKUP_MAX_BYTES,
+  LIGHT_BACKUP_MAX_BYTES,
   MigrationTooLargeError,
   buildDeckFile,
   buildMigrationFile,
