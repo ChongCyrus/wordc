@@ -14,7 +14,7 @@ const jobs = readFileSync(
 )
 
 describe('task-300 0.6.1 暂停/继续/重启续跑', () => {
-  it('暂停轮询→abort 当前 runner；继续→GeneratePage(jobId) 自动续跑', () => {
+  it('暂停轮询→abort 当前 runner；继续→任务中心内续跑', () => {
     expect(page).toContain('abortRef')
     expect(page).toContain('pausedRef')
     expect(page).toContain("next.status === 'paused' || next.status === 'canceled'")
@@ -29,7 +29,8 @@ describe('task-300 0.6.1 暂停/继续/重启续跑', () => {
     expect(jobs).toContain('cancelGenerationJob')
     expect(jobs).toContain('getGenerationJobProgress')
     expect(jobs).toContain('progressMap')
-    expect(jobs).toContain('/generate?jobId=')
+    // 2026-12-09：续跑改为任务中心内直接执行（用户要求不跳转）
+    expect(jobs).toContain('runGenerationJob({')
     expect(jobs).toContain('旧任务无目标快照')
   })
 })

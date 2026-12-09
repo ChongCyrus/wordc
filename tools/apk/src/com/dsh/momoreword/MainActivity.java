@@ -503,7 +503,15 @@ public class MainActivity extends Activity {
 
             ContentValues done = new ContentValues();
             done.put("is_pending", 0);
-            resolver.update(item, done, null, null);
+            // 2026-12-09 审计修复：检查提交结果，失败则回滚，避免残留 .pending- 文件
+            int updated = resolver.update(item, done, null, null);
+            if (updated <= 0) {
+                try {
+                    resolver.delete(item, null, null);
+                } catch (Throwable ignored) {
+                }
+                return "err:文件提交失败（is_pending 未清除），已回滚";
+            }
             return "ok:" + publicFilePath(finalName);
         }
 
@@ -1120,7 +1128,20 @@ public class MainActivity extends Activity {
 
         ContentValues done = new ContentValues();
         done.put("is_pending", 0);
-        resolver.update(item, done, null, null);
+        /*
+         * 2026-12-09 审计修复：原来忽略 update 返回值。
+         * 若提交失败，MediaStore 会把文件名保留为 `.pending-<ts>-<name>`，
+         * 用户看到的就是一堆 .pending-xxx-boot-diag.json 垃圾文件。
+         * 现在：提交失败则删除该条记录并返回错误，不留下半成品。
+         */
+        int updated = resolver.update(item, done, null, null);
+        if (updated <= 0) {
+            try {
+                resolver.delete(item, null, null);
+            } catch (Throwable ignored) {
+            }
+            return "err:文件提交失败（is_pending 未清除），已回滚";
+        }
         return "ok:" + publicFilePath(finalName);
     }
 

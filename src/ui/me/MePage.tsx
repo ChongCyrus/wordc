@@ -1985,24 +1985,6 @@ export default function MePage() {
             if (!migrationDiagBusy) void runPlanRepairExecute()
           }}
         />
-        {/* 2026-12-09：补写 rareMarkCheckedAt（历史 AI 标记缺检查时间） */}
-        <SettingRow
-          label="不常考标记时间补写演练（dryRun）"
-          hint="扫描「有标记但缺检查时间」的词；这些词此前在高级筛选里查不到"
-          chevron
-          onClick={() => {
-            if (!migrationDiagBusy) void runRareMarkBackfillDryRun()
-          }}
-        />
-        <SettingRow
-          label="执行不常考标记时间补写"
-          hint="会先完整备份；只影响「有标记但缺检查时间」的词，无标记的不动"
-          value="执行"
-          chevron
-          onClick={() => {
-            if (!migrationDiagBusy) void runRareMarkBackfillExecute()
-          }}
-        />
         <SettingRow
           label="启用 M4b-1 settings SQLite 写"
           hint={`当前写源 ${settingsWriteInfo.mode}；备份+counts 门禁通过后切 SQLite，失败保持 IDB`}
@@ -2145,6 +2127,24 @@ export default function MePage() {
         />
           </>
         ) : null}
+        {/* 2026-12-09：不常考标记时间补写（历史 AI 标记缺 checkedAt，此前在筛选里查不到） */}
+        <SettingRow
+          label="不常考标记时间补写演练（dryRun）"
+          hint="扫描「有标记但缺检查时间」的词；这些词此前在高级筛选里查不到"
+          chevron
+          onClick={() => {
+            if (!migrationDiagBusy) void runRareMarkBackfillDryRun()
+          }}
+        />
+        <SettingRow
+          label="执行不常考标记时间补写"
+          hint="会先完整备份；只影响「有标记但缺检查时间」的词，无标记的不动"
+          value="执行"
+          chevron
+          onClick={() => {
+            if (!migrationDiagBusy) void runRareMarkBackfillExecute()
+          }}
+        />
         {false ? (
           <>
         <SettingRow label="词库管理" hint="新建 / 导入 / 导出 / 从墨墨导入" chevron onClick={() => navigate('/decks')} />

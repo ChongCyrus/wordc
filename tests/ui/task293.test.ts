@@ -35,10 +35,12 @@ describe('task-293 0.5.0 筛选→AI生成/临时复习/续跑', () => {
     expect(ai).toContain('来源：')
   })
 
-  it('任务中心继续跳 GeneratePage 带 jobId', () => {
-    expect(jobs).toContain('useNavigate')
-    expect(jobs).toContain('/generate?jobId=')
-    expect(generate).toContain('getGenerationJob')
+  it('任务中心「继续」在页内续跑（2026-12-09 用户要求：不跳去词库生成页）', () => {
+    // 旧设计是 navigate('/decks/.../generate?jobId=')，用户明确不接受跳转
+    expect(jobs).not.toContain('/generate?jobId=')
+    expect(jobs).toContain('runGenerationJob({')
+    expect(jobs).toContain('resumeGenerationJob')
+    // 生成页本身仍支持 jobId（直接进入生成页时使用）
     expect(generate).toContain('jobId')
   })
 })

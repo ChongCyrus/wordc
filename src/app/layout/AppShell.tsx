@@ -260,6 +260,42 @@ export function AppShell() {
       void healTodayPlanAfterStartup().catch(() => undefined)
       markStartupPhase('sqlite-background')
     })()
+    /*
+     * boot-diag 落盘调度：合并多次阶段写入为一次，避免每次启动产生 20+ 个文件。
+     * 只在**首次**真正落盘时覆盖同名文件（saveBlobFile 内部会重名加序号，
+     * 所以这里固定文件名 + 只写一次 = 每次启动最多 1 个文件）。
+     */
+    let bootDiagTimer: ReturnType<typeof setTimeout> | null = null
+    let bootDiagFlushed = false
+    const scheduleBootDiagFlush = (name: string, snapshot: unknown[]) => {
+      if (bootDiagFlushed) return
+      if (bootDiagTimer) clearTimeout(bootDiagTimer)
+      bootDiagTimer = setTimeout(() => {
+        bootDiagTimer = null
+        if (bootDiagFlushed) return
+        bootDiagFlushed = true
+        void (async () => {
+          try {
+            const { saveBlobFile } = await import('../utils/files')
+            let version: string | null = null
+            try {
+              version = localStorage.getItem('mm.appVersion')
+            } catch {
+              /* ignore */
+            }
+            const payload = { at: Date.now(), name, version, stages: snapshot }
+            await saveBlobFile(
+              new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }),
+              'boot-diag.json',
+              'application/json',
+            )
+          } catch {
+            /* ignore */
+          }
+        })()
+      }, 2000)
+    }
+
     // 首屏先可交互：重活与 SQLite 升级解耦，延迟到后台执行
     const bootStage = (name: string, extra?: unknown) => {
       let snapshot: unknown[] = []
@@ -270,16 +306,20 @@ export function AppShell() {
         snapshot = prev.slice(-40)
         localStorage.setItem(key, JSON.stringify(snapshot))
       } catch { /* ignore */ }
-      // 0.17.7：每阶段落盘到 Download/DSH-Go/boot-diag.json，卡住也能看到最后一步
-      void (async () => {
-        try {
-          const { saveBlobFile } = await import('../utils/files')
-          let version: string | null = null
-          try { version = localStorage.getItem('mm.appVersion') } catch { /* ignore */ }
-          const payload = { at: Date.now(), name, version, stages: snapshot }
-          await saveBlobFile(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }), 'boot-diag.json', 'application/json')
-        } catch { /* ignore */ }
-      })()
+      /*
+       * 2026-12-09 修复「应用导出目录下堆积大量 boot-diag 垃圾文件」：
+       *
+       * 原实现**每个启动阶段都写一次文件**（每次启动 20+ 次），
+       * 而 saveBlobFile 走 MediaStore 每次都会 `insert` 一条新记录
+       *（重名时自动加 (1)(2)(3)…），于是每启动一次就多 20 多个文件。
+       * 又因为 MediaStore 的 is_pending 事务在某些机型上没被正确提交，
+       * 文件名残留 `.pending-<时间戳>-boot-diag.json`。
+       *
+       * 现在：阶段只累积在 localStorage/in-memory，
+       * 落盘**合并为一次**（防抖 2 秒，且每次启动最多写一次），
+       * 不再为每个阶段建文件。
+       */
+      scheduleBootDiagFlush(name, snapshot)
     }
     // 0.17.6：把启动诊断写到 Download/DSH-Go/boot-diag.json，便于无前台时排查
     const dumpBootDiag = async (tag: string) => {

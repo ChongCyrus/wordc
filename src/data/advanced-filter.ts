@@ -64,7 +64,16 @@ export interface AdvancedFilterItem {
   state: WordState | null
   learned: boolean
   today: boolean
+  /**
+   * 三态（保留给内部使用）：'unchecked' = 没有检查时间戳。
+   * UI 的「不常考」筛选已改为两态，见下面 hasAnyRareMark。
+   */
   rareStatus: 'unchecked' | 'unmarked' | 'marked'
+  /**
+   * 2026-12-09：是否**有任意不常考标记**（含义或本义）。
+   * 只看标记数据本身，不依赖 checkedAt；UI 的「已标记/未标记」用它判定。
+   */
+  hasAnyRareMark: boolean
   etymologyStatus: 'unchecked' | 'none' | 'ai' | 'manual'
   meaningFamiliarity: number | null
   coreSenseFamiliarity: number | null
@@ -107,7 +116,18 @@ function matchCondition(item: AdvancedFilterItem, condition: FilterCondition, ct
         return item.word.chapter ?? ''
       case 'selected':
         return ctx.selectedIds.has(item.word.id)
+      /*
+       * 2026-12-09 用户要求：筛选只保留「已标记 / 未标记」两态，
+       * 去掉「未检查」这个实现细节泄漏到 UI 的第三态。
+       *
+       * 判定改为**直接看有没有标记**（不需要 rareMarkCheckedAt）：
+       *   - 有任何 rareMeaningIds 或 rareCoreSenses → 'marked'
+       *   - 两者都为空 → 'unmarked'（含「AI 跑过判全常考」与「没跑过」两种，
+       *     用户明确接受这种合并，因为他要的就是「当前有没有标记」）
+       * rareStatus（保留）仍走完整三态，供内部/高级用途。
+       */
       case 'rare':
+        return item.hasAnyRareMark ? 'marked' : 'unmarked'
       case 'rareStatus':
         return item.rareStatus
       case 'etymology':
@@ -136,7 +156,16 @@ function matchCondition(item: AdvancedFilterItem, condition: FilterCondition, ct
   })()
   // 0.4.4：同属性多值（单元/rare/etymology 等）——数组值按 in 语义，组内即 OR
   if (Array.isArray(condition.value)) {
-    const values = condition.value
+    /*
+     * 2026-12-09 向后兼容：不常考筛选从三态改为两态后，
+     * 旧的已保存筛选可能仍带 'unchecked'（该词现在只会是 marked/unmarked）。
+     * 归一化：'unchecked' 视同 'unmarked'，避免旧筛选升级后匹配不到任何词。
+     */
+    const rawValues = condition.value
+    const values =
+      condition.field === 'rare'
+        ? rawValues.map((v) => (v === 'unchecked' ? 'unmarked' : v))
+        : rawValues
     if (condition.op === 'neq') return !values.includes(actual as never)
     if (condition.op === 'eq' || condition.op === 'in') return values.includes(actual as never)
     return false
@@ -206,6 +235,9 @@ export async function queryAdvancedFilter(input: AdvancedFilterQuery): Promise<A
       learned: state != null && state.phase !== 'new',
       today: todayIds.has(word.id),
       rareStatus: status,
+      hasAnyRareMark:
+        (Array.isArray(word.rareMeaningIds) && word.rareMeaningIds.length > 0) ||
+        (Array.isArray(word.rareCoreSenses) && word.rareCoreSenses.length > 0),
       etymologyStatus: word.rootEtymology
         ? word.rootEtymology.source
         : word.rootEtymologyCheckedAt != null

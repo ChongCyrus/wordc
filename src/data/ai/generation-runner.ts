@@ -11,6 +11,7 @@ import {
   appendGenerationJobFailed,
   appendGenerationJobBatch,
   getGenerationJob,
+  getGenerationJobStatus,
   updateGenerationJob,
   type GenerationJob,
   type GenerationJobTarget,
@@ -173,37 +174,62 @@ export async function runGenerationJob(opts: RunGenerationJobOptions): Promise<R
       }
       return
     }
-    const sources: MultiObjectSource[] = []
+    /*
+     * 2026-12-09 性能修复（用户第三次反馈「并发没起效、极其慢」）：
+     *
+     * 这里原来**串行** `for (const target) await buildSource(...)`——
+     * 每个词都要查一次 DB（部分还要读设置），254 个词就是 254 次串行原生桥往返，
+     * 在 AI 请求开始前就先卡住一两分钟。这才是「并发 8 也没用」的真正主因：
+     * 瓶颈不在请求侧，而在准备阶段。
+     *
+     * 现在按有限并发（与请求并发同量级，上限 8）并行构建 sources，
+     * 结果**按原顺序**落位，保证 targetByKey / chunks 顺序不变。
+     */
     const targetByKey = new Map<string, GenerationJobTarget>()
-    for (const target of kindTargets) {
-      const key = targetKeyOf(kind, target)
-      targetByKey.set(key, target)
-      sources.push(await buildSource(target, key, job.kind))
+    const sources: MultiObjectSource[] = new Array(kindTargets.length)
+    const BUILD_CONCURRENCY = Math.max(1, Math.min(8, concurrency))
+    let buildCursor = 0
+    const buildWorker = async () => {
+      while (true) {
+        const index = buildCursor
+        buildCursor += 1
+        if (index >= kindTargets.length) return
+        const target = kindTargets[index]!
+        const key = targetKeyOf(kind, target)
+        targetByKey.set(key, target)
+        sources[index] = await buildSource(target, key, job.kind)
+      }
     }
+    await Promise.all(
+      Array.from({ length: Math.min(BUILD_CONCURRENCY, kindTargets.length) }, () => buildWorker()),
+    )
     const chunks = chunkMultiObjectSources(sources, batchSize)
     let cursor = 0
-    // 每处理 N 块才查一次暂停状态（减少并发下的 DB 读排队）
-    const PAUSE_POLL_EVERY = 2
-    let pollTick = 0
+    /*
+     * 2026-12-09 修复（用户报障：暂停后进度仍在增长）：
+     *
+     * 上一版为省 DB 读把暂停检查改成「每 2 块查一次」，而且 pollTick 是
+     * **所有 worker 共享的公共变量**（不是每个 worker 自己的计数器）——
+     * 8 个 worker 互相抢推进 pollTick，导致检查时机完全不可控，
+     * 暂停后仍会继续跑很多块。
+     *
+     * 现在：**每轮都用轻量查询检查**（getGenerationJobStatus 只取 status 字段，
+     * 不再读出全部任务的 results/payload），既及时又便宜。
+     */
     const worker = async () => {
       while (true) {
         if (opts.deps?.signal?.aborted) {
           canceled = true
           return
         }
-        /*
-         * 2026-12-09 性能：暂停状态检查原先每轮都读一次整条 job（含 results 全量），
-         * 8 个 worker 同时读同一条记录同样会排队。
-         * 改为抽样检查（每处理若干块才查一次），暂停仍能被及时发现，
-         * 但省掉大量重复读。
-         */
-        pollTick += 1
-        if (pollTick % PAUSE_POLL_EVERY === 1) {
-          const current = (await getGenerationJob(job.id))?.status
-          if (current === 'paused') {
-            paused = true
-            return
-          }
+        const current = await getGenerationJobStatus(job.id)
+        if (current === 'paused') {
+          paused = true
+          return
+        }
+        if (current === 'canceled') {
+          canceled = true
+          return
         }
         const index = cursor
         cursor += 1

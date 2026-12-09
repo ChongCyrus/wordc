@@ -132,6 +132,21 @@ async function writeJobs(jobs: GenerationJob[]): Promise<void> {
   await getDb().meta.put({ key: GENERATION_JOBS_KEY, value: jobs, updatedAt: Date.now() })
 }
 
+/**
+ * 2026-12-09：轻量读取任务状态（只取 status，不构造完整 job）。
+ *
+ * 为什么需要：runner 的 worker 每轮都要检查是否被暂停，
+ * 而 `getGenerationJob` 会把**所有任务的完整记录**（含 results/payload）读出来再 find，
+ * 8 个 worker 高频调用会互相排队，既慢又拖累并发。
+ * 这里直接从 meta 记录里只取目标任务的 status 字段。
+ */
+export async function getGenerationJobStatus(id: string): Promise<GenerationJob['status'] | null> {
+  const row = await getDb().meta.get(GENERATION_JOBS_KEY)
+  const jobs = Array.isArray(row?.value) ? (row.value as GenerationJob[]) : []
+  const found = jobs.find((job) => job.id === id)
+  return found?.status ?? null
+}
+
 export async function listGenerationJobs(): Promise<GenerationJob[]> {
   return (await readJobs()).sort((a, b) => b.updatedAt - a.updatedAt)
 }

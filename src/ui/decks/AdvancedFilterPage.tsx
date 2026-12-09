@@ -78,8 +78,12 @@ const EMPTY_CONDITION: FilterCondition = { field: 'learned', op: 'eq', value: tr
 const EMPTY_GROUP: FilterGroup = { match: 'or', conditions: [EMPTY_CONDITION] }
 const EMPTY_FILTER: AdvancedFilter = { match: 'and', groups: [EMPTY_GROUP] }
 const MULTI_VALUE_OPTIONS: Partial<Record<FilterField, Array<{ value: string; label: string }>>> = {
+  /*
+   * 2026-12-09 用户要求：去掉「未检查」这一实现细节：
+   *   - 已标记 = 有任含义/本义被标为不常考
+   *   - 未标记 = 当前没有任何不常考标记（含「AI 判全常考」与「还没跑过 AI」）
+   */
   rare: [
-    { value: 'unchecked', label: '未检查' },
     { value: 'unmarked', label: '未标记' },
     { value: 'marked', label: '已标记' },
   ],

@@ -40,13 +40,21 @@ describe('批量写替代逐条写', () => {
   })
 })
 
-describe('暂停状态检查降频（减少并发下的 DB 读排队）', () => {
-  it('引入 PAUSE_POLL_EVERY 抽样', () => {
-    expect(runner).toContain('PAUSE_POLL_EVERY')
-    expect(runner).toContain('pollTick')
+describe('暂停检查：每轮执行但用轻量查询（2026-12-09 修正）', () => {
+  /*
+   * 曾经的降频方案（PAUSE_POLL_EVERY + 共享 pollTick）有两个 bug：
+   * 1) pollTick 被 8 个 worker 共享，检查时机不可控
+   * 2) 暂停后仍会跑完当前窗口的块 → 用户看到「已暂停但进度仍增长」
+   * 现改为：每轮都查，但用只取 status 的轻量接口。
+   */
+  it('不再使用共享抽样计数器', () => {
+    const code = runner.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+    expect(code).not.toContain('PAUSE_POLL_EVERY')
+    expect(code).not.toContain('pollTick')
   })
 
-  it('仍然保留暂停检测语义', () => {
+  it('每轮用轻量查询检查暂停', () => {
+    expect(runner).toContain('getGenerationJobStatus(job.id)')
     expect(runner).toContain("if (current === 'paused')")
   })
 })
@@ -58,5 +66,23 @@ describe('并发参数传递链完整', () => {
 
   it('worker 数量按并发与块数取小', () => {
     expect(runner).toContain('Math.min(concurrency, chunks.length)')
+  })
+})
+
+describe('准备阶段也必须并发（用户第三次反馈「极其慢」的真主因）', () => {
+  it('buildSource 不再是串行 for-await', () => {
+    // 旧写法：for (const target of kindTargets) { ... await buildSource(...) }
+    expect(runner).not.toContain('sources.push(await buildSource(target, key, job.kind))')
+  })
+
+  it('改为有限并发 + 按原顺序落位', () => {
+    expect(runner).toContain('BUILD_CONCURRENCY')
+    expect(runner).toContain('buildWorker')
+    // 结果按 index 赋值，保证 chunks 顺序不变
+    expect(runner).toContain('sources[index] = await buildSource(')
+  })
+
+  it('并发上限与请求并发同量级（不放大到无限制）', () => {
+    expect(runner).toContain('Math.min(8, concurrency)')
   })
 })

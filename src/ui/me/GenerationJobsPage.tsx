@@ -1,5 +1,4 @@
-import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
 import {
   clearFinishedGenerationJobs,
   deleteGenerationJob,
@@ -7,7 +6,10 @@ import {
   renameGenerationJob,
   resumeGenerationJob,
   pauseGenerationJob,
+  getGenerationJob,
   getGenerationJobProgress,
+  loadAiSettings,
+  runGenerationJob,
   cancelGenerationJob,
 } from '../../data'
 import type { GenerationJob } from '../../data'
@@ -40,11 +42,13 @@ const KIND_LABEL: Record<string, string> = {
 /** 0.4.0/task-283 B2：AI 生成任务中心（列表/续跑/命名/删除/清理） */
 export default function GenerationJobsPage() {
   const toast = useToast()
-  const navigate = useNavigate()
   const [jobs, setJobs] = useState<GenerationJob[]>([])
   const [loading, setLoading] = useState(true)
   /** 2026-12-08：当前查看详情的任务（null=列表视图） */
   const [detailJob, setDetailJob] = useState<GenerationJob | null>(null)
+  /** 正在续跑的任务 id（防重复点击 + 显示进行中） */
+  const [resumingId, setResumingId] = useState<string | null>(null)
+  const resumeAbortRef = useRef<AbortController | null>(null)
   const [progressMap, setProgressMap] = useState<Record<string, { processed: number; total: number; success: number; failed: number; percent: number }>>({})
 
   const refresh = async () => {
@@ -94,7 +98,18 @@ export default function GenerationJobsPage() {
     })
   }, [detailJob])
 
+  /**
+   * 2026-12-09 用户报障：点「继续」会跳到「词库」的生成页，而不是留在任务中心。
+   *
+   * 原因：这里硬编码了 `navigate('/decks/.../generate')`——
+   * 与之前「重试」跳转是同一个问题（图省事复用了生成页的执行入口）。
+   * 但 runGenerationJob 是纯数据层函数，不依赖页面组件，**无需跳转**。
+   *
+   * 现在：直接在当前页执行续跑，跑完刷新列表，全程留在任务中心。
+   */
   const resume = async (job: GenerationJob) => {
+    if (resumingId) return
+    setResumingId(job.id)
     try {
       const result = await resumeGenerationJob(job.id)
       if (!result.resumable) {
@@ -102,12 +117,25 @@ export default function GenerationJobsPage() {
         await refresh()
         return
       }
-      toast.success(`任务已恢复，从第 ${result.cursor} 项继续（剩余 ${result.targets.length} 词）`)
-      const deckId = typeof job.filter?.deckId === 'string' ? job.filter.deckId : job.source
-      navigate(`/decks/${encodeURIComponent(deckId)}/generate?jobId=${encodeURIComponent(job.id)}`)
+      toast.success(`从第 ${result.cursor} 项继续（剩余 ${result.targets.length} 词）`)
+      const cfg = await loadAiSettings()
+      if (!cfg.config.apiKey) throw new Error('未配置 AI API Key')
+      const controller = new AbortController()
+      resumeAbortRef.current = controller
+      const runResult = await runGenerationJob({
+        jobId: job.id,
+        config: cfg.config,
+        deps: { signal: controller.signal },
+      })
+      const latest = await getGenerationJob(job.id)
+      const bad = latest?.failed.length ?? 0
+      toast.success(`续跑完成：本次处理 ${runResult.processed}，累计失败 ${bad}`)
       await refresh()
     } catch (error) {
       toast.error(error instanceof Error ? error.message : '续跑失败')
+    } finally {
+      resumeAbortRef.current = null
+      setResumingId(null)
     }
   }
 
@@ -201,8 +229,13 @@ export default function GenerationJobsPage() {
                   </button>
                 ) : null}
                 {job.status !== 'completed' && job.status !== 'running' ? (
-                  <button type="button" className="mm-btn mm-btn--sm" onClick={() => void resume(job)}>
-                    继续
+                  <button
+                    type="button"
+                    className="mm-btn mm-btn--sm"
+                    disabled={resumingId != null}
+                    onClick={() => void resume(job)}
+                  >
+                    {resumingId === job.id ? '续跑中…' : '继续'}
                   </button>
                 ) : null}
                 <button
