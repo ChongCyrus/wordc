@@ -601,7 +601,32 @@ export default function StudyPage() {
        */
       if (previous !== 'memory') {
         memoryScrollRef.current = bodyRef.current?.scrollTop ?? 0
-        if (bodyRef.current) bodyRef.current.scrollTop = 0
+        /*
+         * 2026-12-10 用户需求：进入 w-c 页时让**卡片垂直居中**于屏幕。
+         *
+         * 背景：此前为修「翻页跳回顶部」把 .memory-stage 改成顶部对齐
+         * （justify-content: flex-start），于是进入时卡片偏下、甚至被截断。
+         * 这里在**刚进入**记忆页时按卡片实际位置滚动，使其在视口居中；
+         * 记忆页内部的翻页/计数变化不触发（保持位置稳定）。
+         */
+        const centerCard = () => {
+          const body = bodyRef.current
+          if (!body) return
+          const card = body.querySelector('.wc-card') as HTMLElement | null
+          if (!card) {
+            body.scrollTop = 0
+            return
+          }
+          const bodyRect = body.getBoundingClientRect()
+          const cardRect = card.getBoundingClientRect()
+          // 卡片在滚动内容中的绝对顶部
+          const cardTopInContent = cardRect.top - bodyRect.top + body.scrollTop
+          // 让卡片中线对齐视口中线；卡片比视口还高时同样居中（上下均分裁切）
+          const target = cardTopInContent - (body.clientHeight - cardRect.height) / 2
+          body.scrollTop = Math.max(0, target)
+        }
+        // 双 RAF：等首帧布局/字体度量稳定后再算，避免用未排版的尺寸居中
+        window.requestAnimationFrame(() => window.requestAnimationFrame(centerCard))
       }
       return
     }

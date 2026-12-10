@@ -65,15 +65,18 @@ describe('②b 真根因：记忆页内的滚动重置必须只在「进入记�
    * 「只记本义」没暴露是因为它的 .memory-stage 有 overflow-y:auto，
    * 真正滚动在 stage 内部，bodyRef 的 scrollTop 恒为 0。
    */
-  it('重置 scrollTop 前必须判断 previous !== memory', () => {
+  it('滚动调整前必须判断 previous !== memory', () => {
     const i = page.indexOf("if (stage === 'memory')")
     expect(i).toBeGreaterThan(-1)
-    const block = page.slice(i, i + 1400)
+    const block = page.slice(i, i + 2000)
     expect(block).toContain("if (previous !== 'memory')")
-    // 归零语句必须在守卫之内（缩进更深）
+    /*
+     * 2026-12-10：进入时的动作从「归零」改为「把卡片滚到视口居中」，
+     * 但**关键约束不变**：只在刚进入记忆页时执行，翻页/计数变化不触发。
+     */
     const guardIdx = block.indexOf("if (previous !== 'memory')")
-    const resetIdx = block.indexOf('bodyRef.current.scrollTop = 0')
-    expect(resetIdx).toBeGreaterThan(guardIdx)
+    const centerIdx = block.indexOf('centerCard')
+    expect(centerIdx).toBeGreaterThan(guardIdx)
   })
 
   it('useStudySession 的 actions 确实未 memo（解释为何会每次重跑）', () => {
