@@ -144,7 +144,7 @@ export default function ImportExportPage() {
    * 2026-12-09：导入「不常考标记包」（离线生成好的结果，避免在 App 内联网跑）。
    * 按 headword 在**当前词库**内匹配，合并写入并记录检查时间。
    */
-  const importRareMarks = async () => {
+  const importRareMarks = async (mode: 'merge' | 'replace' = 'merge') => {
     try {
       const file = await pickTextFile('.json,.json.gz,.gz,application/json,application/gzip')
       if (!file) return
@@ -156,6 +156,7 @@ export default function ImportExportPage() {
       }
       setBusy('导入标记中…')
       const report = await importRareMarksPack(parsed.pack, {
+        mode,
         onProgress: ({ done, total }: { done: number; total: number }) => setBusy(`导入标记 ${done}/${total}…`),
       })
       if (report.error) {
@@ -164,6 +165,7 @@ export default function ImportExportPage() {
       }
       const parts = [
         `已应用 ${report.applied} 个词`,
+        report.cleared != null ? `先清空 ${report.cleared} 个词的旧标记` : '',
         report.skippedUnknown > 0 ? `词库无此词 ${report.skippedUnknown}` : '',
         report.skippedOutOfRange > 0 ? `含义序号越界 ${report.skippedOutOfRange}` : '',
         report.failed.length > 0 ? `写入失败 ${report.failed.length}` : '',
@@ -439,6 +441,13 @@ export default function ImportExportPage() {
           onClick={() => void exportSqliteDbFile()}
         />
         <SettingRow label="导入学习进度" hint="轻量/完整包；会先自动备份" value={busy === '导入中…' ? '导入中…' : undefined} disabled={busy !== null} chevron onClick={() => void importProgress()} />
+        <SettingRow
+          label="导入不常考标记包（覆盖）"
+          hint="先用新版判定重算：包内出现的词先清空既有含义标记再写入（可纠正旧版误标）"
+          disabled={busy !== null}
+          chevron
+          onClick={() => void importRareMarks('replace')}
+        />
         <SettingRow
           label="导入不常考标记包"
           hint="离线生成好的「哪些含义不常考」结果；按词形在当前词库内匹配，合并写入"

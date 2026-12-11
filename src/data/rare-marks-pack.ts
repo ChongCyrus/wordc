@@ -55,6 +55,8 @@ export interface RareMarksImportReport {
   skippedOutOfRange: number
   /** 写入失败 */
   failed: Array<{ headword: string; error: string }>
+  /** 被清空的既有标记数（仅 replace 模式） */
+  cleared?: number
   /** 词库 id / 名称，便于用户确认导对了库 */
   deckId?: string
   error?: string
@@ -102,7 +104,17 @@ export function parseRareMarksPack(text: string): { ok: true; pack: RareMarksPac
  */
 export async function importRareMarksPack(
   pack: RareMarksPack,
-  opts: { deckId?: string; onProgress?: (p: { done: number; total: number }) => void } = {},
+  opts: {
+    deckId?: string
+    onProgress?: (p: { done: number; total: number }) => void
+    /**
+     * 2026-12-12：合并 or 覆盖。
+     * - 'merge'（默认）：只新增，不删你已有标记
+     * - 'replace'：对**包内出现的词**先清空其含义标记再写入，
+     *   这样「上一版标过、这一版判定应保留」的义项能被正确恢复成不标记。
+     */
+    mode?: 'merge' | 'replace'
+  } = {},
 ): Promise<RareMarksImportReport> {
   const report: RareMarksImportReport = {
     ok: false,
@@ -142,6 +154,35 @@ export async function importRareMarksPack(
         continue
       }
       applyItems.push({ wordId: word.id, rareMeaningIndexes: valid, headword: item.headword })
+    }
+
+    const mode = opts.mode ?? 'merge'
+    if (mode === 'replace') {
+      /*
+       * 覆盖模式：只清「包里出现的词」的含义标记，不动包里没有的词。
+       * 目的：让「上一版标掉、这一版判定应保留」的义项恢复为不标记。
+       * 用 applyRareMarkResults 传空数组即可清空并 stamp 检查时间（幂等）。
+       */
+      /*
+       * 注意：不能靠 applyRareMarkResults 传空数组来清空——它是**合并**语义
+       * （Set 里先放已有的再并入新的），传空数组等于什么都不做。
+       * 所以这里直接写 words：只清 rareMeaningIds（含义标记），
+       * **不动 rareCoreSenses（本义标记）和 rareMarkCheckedAt**。
+       */
+      const CLEAR_BATCH = 50
+      let cleared = 0
+      for (let i = 0; i < applyItems.length; i += CLEAR_BATCH) {
+        const slice = applyItems.slice(i, i + CLEAR_BATCH)
+        const words = await getDb().words.bulkGet(slice.map((s) => s.wordId))
+        const next = words
+          .filter((w): w is NonNullable<typeof w> => Boolean(w))
+          .map((w) => {
+            if ((w.rareMeaningIds?.length ?? 0) > 0) cleared += 1
+            return { ...w, rareMeaningIds: [] }
+          })
+        if (next.length > 0) await getDb().words.bulkPut(next)
+      }
+      report.cleared = cleared
     }
 
     // 分批应用（applyRareMarkResults 内部会合并 + stamp checkedAt）

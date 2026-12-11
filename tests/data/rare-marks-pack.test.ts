@@ -129,3 +129,59 @@ describe('导入标记包', () => {
     expect(rareMarkStatusOf(word!)).toBe('unmarked')
   })
 })
+
+describe('覆盖导入模式（v3 修「旧版误标不恢复」）', () => {
+  beforeEach(async () => {
+    await resetDatabase()
+  })
+
+  it('replace：包内出现的词先清空旧标记，再写入新标记', async () => {
+    const deckId = await seed([{ id: 'w1', headword: 'abandon', meaningCount: 3 }])
+    // 旧版把含义 1、2 都标了
+    await getDb().words.put({
+      ...(await getDb().words.get('w1'))!,
+      rareMeaningIds: ['w1-m1', 'w1-m2'],
+    } as never)
+    // v3 认为只该标含义 3（1、2 应保留给用户记忆）
+    const report = await importRareMarksPack(
+      makePack([{ headword: 'abandon', rareMeaningIndexes: [3] }]),
+      { deckId, mode: 'replace' },
+    )
+    expect(report.cleared).toBe(1) // 1 个词被清空
+    const word = await getDb().words.get('w1')
+    expect(word!.rareMeaningIds).toEqual(['w1-m3'])
+  })
+
+  it('merge（默认）：不删旧标记，取并集', async () => {
+    const deckId = await seed([{ id: 'w2', headword: 'abandon', meaningCount: 3 }])
+    await getDb().words.put({
+      ...(await getDb().words.get('w2'))!,
+      rareMeaningIds: ['w2-m1'],
+    } as never)
+    const report = await importRareMarksPack(
+      makePack([{ headword: 'abandon', rareMeaningIndexes: [3] }]),
+      { deckId },
+    )
+    expect(report.cleared).toBeUndefined()
+    const word = await getDb().words.get('w2')
+    expect(new Set(word!.rareMeaningIds)).toEqual(new Set(['w2-m1', 'w2-m3']))
+  })
+
+  it('replace 只清包内出现的词，不波及包外', async () => {
+    const deckId = await seed([
+      { id: 'a', headword: 'alpha', meaningCount: 3 },
+      { id: 'b', headword: 'beta', meaningCount: 3 },
+    ])
+    await getDb().words.bulkPut([
+      { ...(await getDb().words.get('a'))!, rareMeaningIds: ['a-m1'] },
+      { ...(await getDb().words.get('b'))!, rareMeaningIds: ['b-m1'] },
+    ] as never)
+    await importRareMarksPack(makePack([{ headword: 'alpha', rareMeaningIndexes: [2] }]), {
+      deckId,
+      mode: 'replace',
+    })
+    expect((await getDb().words.get('a'))!.rareMeaningIds).toEqual(['a-m2'])
+    // 包外词完全不动
+    expect((await getDb().words.get('b'))!.rareMeaningIds).toEqual(['b-m1'])
+  })
+})
