@@ -154,10 +154,16 @@ export default function ImportExportPage() {
         toast.error(parsed.error)
         return
       }
-      setBusy('导入标记中…')
+      /*
+       * 2026-12-12 用户报障：点「覆盖」导入时，进度文字却显示在下面「合并」那一行。
+       * 原因是两种导入共用同一个忙碌文案前缀（「导入标记」），而只有合并行绑定了 value。
+       * 现在两种模式用**不同前缀**，各自行只显示自己的进度。
+       */
+      const busyLabel = mode === 'replace' ? '覆盖导入' : '合并导入'
+      setBusy(`${busyLabel}中…`)
       const report = await importRareMarksPack(parsed.pack, {
         mode,
-        onProgress: ({ done, total }: { done: number; total: number }) => setBusy(`导入标记 ${done}/${total}…`),
+        onProgress: ({ done, total }: { done: number; total: number }) => setBusy(`${busyLabel} ${done}/${total}…`),
       })
       if (report.error) {
         toast.error(`导入失败：${report.error}`)
@@ -430,7 +436,7 @@ export default function ImportExportPage() {
       <div className="mm-caption" style={{ marginBottom: 8 }}>学习进度、完整备份与内容包导入导出。</div>
       <SectionBand title="学习进度" />
       <div className="mm-list">
-        <SettingRow label="导出学习进度" hint="轻量包：词库 + 学习状态 + 设置" value={busy === '导出中…' ? '导出中…' : undefined} disabled={busy !== null} chevron onClick={() => void saveExport(false)} />
+        <SettingRow label="导出学习进度" hint="轻量包：学习状态 + 复习日志 + 设置（不含词库，体积小）" value={busy === '导出中…' ? '导出中…' : undefined} disabled={busy !== null} chevron onClick={() => void saveExport(false)} />
         <SettingRow label="完整备份（含引申图/内容包）" hint="体积大、较慢；含额外内容" value={busy === '完整备份…' ? '备份中…' : undefined} disabled={busy !== null} chevron onClick={() => void saveExport(true)} />
         <SettingRow
           label="导出数据库文件（.db）"
@@ -444,15 +450,16 @@ export default function ImportExportPage() {
         <SettingRow
           label="导入不常考标记包（覆盖）"
           hint="先用新版判定重算：包内出现的词先清空既有含义标记再写入（可纠正旧版误标）"
-          disabled={busy !== null}
+          value={busy?.startsWith('覆盖导入') ? busy : undefined}
+          disabled={busy !== null && !busy.startsWith('覆盖导入')}
           chevron
           onClick={() => void importRareMarks('replace')}
         />
         <SettingRow
           label="导入不常考标记包"
           hint="离线生成好的「哪些含义不常考」结果；按词形在当前词库内匹配，合并写入"
-          value={busy?.startsWith('导入标记') ? busy : undefined}
-          disabled={busy !== null && !busy.startsWith('导入标记')}
+          value={busy?.startsWith('合并导入') ? busy : undefined}
+          disabled={busy !== null && !busy.startsWith('合并导入')}
           chevron
           onClick={() => void importRareMarks()}
         />

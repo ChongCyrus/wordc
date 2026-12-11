@@ -77,3 +77,22 @@ describe('「继续」必须在任务中心内续跑，不跳去词库生成页'
     expect(jobsPage).toContain('resumingId != null')
   })
 })
+
+describe('覆盖/合并导入的进度文案不能串行（2026-12-12 用户报障）', () => {
+  const page = readFileSync('src/ui/me/ImportExportPage.tsx', 'utf8')
+
+  it('两种模式用不同前缀', () => {
+    expect(page).toContain("mode === 'replace' ? '覆盖导入' : '合并导入'")
+  })
+
+  it('每行只显示自己的进度', () => {
+    expect(page).toContain("busy?.startsWith('覆盖导入') ? busy : undefined")
+    expect(page).toContain("busy?.startsWith('合并导入') ? busy : undefined")
+    // 不再用共用前缀
+    expect(page).not.toContain("busy?.startsWith('导入标记')")
+  })
+
+  it('点覆盖按钮确实传 replace', () => {
+    expect(page).toContain("importRareMarks('replace')")
+  })
+})
