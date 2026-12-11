@@ -33,6 +33,13 @@ export default function DebugPage() {
   const toast = useToast()
   const [text, setText] = useState('')
   const [open, setOpen] = useState(false)
+  const [bootDiag, setBootDiag] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('mm.bootDiag') === '1'
+    } catch {
+      return false
+    }
+  })
   const [busy, setBusy] = useState(false)
   const [writeSource, setWriteSource] = useState(() => getLearningWriteSource())
   const [manifestText, setManifestText] = useState('尚未读取 SQLite manifest')
@@ -103,6 +110,27 @@ export default function DebugPage() {
     <PageShell title="调试" backTo="/me">
       <SectionBand title="数据与 SQLite" />
       <div className="mm-list">
+        <SettingRow
+          label="启动诊断文件"
+          hint={
+            bootDiag
+              ? '已开启：每次启动会在 Download/DSH-Go 写 boot-diag.json（仅排障用，日常建议关闭）'
+              : '已关闭：不再产生 boot-diag 文件；仅在排查「卡在启动」时临时开启'
+          }
+          value={bootDiag ? '已开启' : '已关闭'}
+          chevron
+          onClick={() => {
+            const next = !bootDiag
+            try {
+              if (next) localStorage.setItem('mm.bootDiag', '1')
+              else localStorage.removeItem('mm.bootDiag')
+            } catch {
+              /* ignore */
+            }
+            setBootDiag(next)
+            toast.success(next ? '启动诊断已开启（下次启动生效）' : '启动诊断已关闭（下次启动生效）')
+          }}
+        />
         <SettingRow
           label="存储诊断"
           hint="读取内部诊断文件并显示 JSON"

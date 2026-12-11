@@ -265,9 +265,25 @@ export function AppShell() {
      * 只在**首次**真正落盘时覆盖同名文件（saveBlobFile 内部会重名加序号，
      * 所以这里固定文件名 + 只写一次 = 每次启动最多 1 个文件）。
      */
+    /*
+     * 2026-12-11 用户再报：改完后仍然每启动产生 3 个左右 boot-diag 文件
+     *（调度器 1 个 + dumpBootDiag 的 seed-done / packs-start 各 1 个），
+     * 且 saveBlobFile 每次经 MediaStore 新建记录、重名自动加 (N)，越积越多。
+     *
+     * 结论：启动诊断属于**排障期临时手段**，日常运行不该产生任何文件。
+     * 现在默认**关闭**，只在调试页手动开启（localStorage: mm.bootDiag = '1'）后才写。
+     */
+    const bootDiagOn = () => {
+      try {
+        return localStorage.getItem('mm.bootDiag') === '1'
+      } catch {
+        return false
+      }
+    }
     let bootDiagTimer: ReturnType<typeof setTimeout> | null = null
     let bootDiagFlushed = false
     const scheduleBootDiagFlush = (name: string, snapshot: unknown[]) => {
+      if (!bootDiagOn()) return
       if (bootDiagFlushed) return
       if (bootDiagTimer) clearTimeout(bootDiagTimer)
       bootDiagTimer = setTimeout(() => {
@@ -323,6 +339,7 @@ export function AppShell() {
     }
     // 0.17.6：把启动诊断写到 Download/DSH-Go/boot-diag.json，便于无前台时排查
     const dumpBootDiag = async (tag: string) => {
+      if (!bootDiagOn()) return
       try {
         const { saveBlobFile } = await import('../utils/files')
         const counts = await readContentCounts().catch(() => null)

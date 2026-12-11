@@ -34,6 +34,29 @@ describe('① 阶段诊断必须合并落盘，不能每阶段写文件', () => 
   })
 })
 
+describe('③ 启动诊断默认关闭（2026-12-11 再报：仍每启动产生文件）', () => {
+  it('两个写入口都以 bootDiagOn() 守卫', () => {
+    expect(shell).toContain('const bootDiagOn = ()')
+    // 调度器入口
+    const sched = shell.indexOf('const scheduleBootDiagFlush')
+    expect(shell.slice(sched, sched + 400)).toContain('if (!bootDiagOn()) return')
+    // dumpBootDiag 入口
+    const dump = shell.indexOf('const dumpBootDiag')
+    expect(shell.slice(dump, dump + 400)).toContain('if (!bootDiagOn()) return')
+  })
+
+  it('默认值不是开启（未设置时不写文件）', () => {
+    expect(shell).toContain("localStorage.getItem('mm.bootDiag') === '1'")
+  })
+
+  it('调试页提供开关', () => {
+    const dbg = readFileSync('src/ui/me/DebugPage.tsx', 'utf8')
+    expect(dbg).toContain("localStorage.setItem('mm.bootDiag', '1')")
+    expect(dbg).toContain("localStorage.removeItem('mm.bootDiag')")
+    expect(dbg).toContain('启动诊断文件')
+  })
+})
+
 describe('② is_pending 提交必须检查结果（防 .pending- 残留）', () => {
   it('两处 MediaStore 提交都检查 update 返回值', () => {
     const checks = java.match(/int updated = resolver\.update\(item, done, null, null\)/g) ?? []
