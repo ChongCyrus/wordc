@@ -86,6 +86,7 @@ import {
   pickTextFile,
   readFileAsText,
   saveBlobFileStreaming,
+
   saveBlobFile,
   saveResultMessage,
 } from '../../app/utils/files'
@@ -101,6 +102,7 @@ import { SearchFilterBar } from '../components/SearchFilterBar'
 import { SectionBand, Card } from '../components/SectionBand'
 import { ConfirmDialog, Dialog } from '../components/Dialog'
 import { SettingRow } from '../components/SettingRow'
+import { gzipBlob, supportsGzip } from '../../app/utils/compress'
 import { Switch } from '../components/Switch'
 import { OwlIcon } from '../components/icons'
 import { BatchDerivationPanel } from './BatchDerivationPanel'
@@ -668,6 +670,11 @@ export default function MePage() {
        * 改用异步分片 stringify，并给轻量导出加体积上限（此前为 undefined → 无保护 → OOM 崩溃）。
        */
       // 2026-12-09（用户决策）：流式写入后取消轻量上限，任意大小可导出。
+      /*
+       * 2026-12-11 用户需求：导出体积太大（42MB）。
+       *  - 轻量（学习进度）不含整份词库：42MB → 约 19MB
+       *  - 两者都 gzip：19MB → 约 1.7MB；含词库完整备份 45MB → 约 7.6MB
+       */
       const text = await exportMigrationText(
         complete
           ? {
@@ -675,16 +682,18 @@ export default function MePage() {
               includeContentPacks: true,
               maxBytes: FULL_BACKUP_MAX_BYTES,
             }
-          : {},
+          : { includeWords: false },
       )
-      const blob = new Blob([text], { type: 'application/json' })
+      const raw = new Blob([text], { type: 'application/json' })
+      const gz = supportsGzip() ? await gzipBlob(raw) : raw
+      const compressed = gz.size < raw.size
       const result = await saveBlobFileStreaming(
-        blob,
+        gz,
         datedFileName(
           `${BRAND.shortName}-${complete ? '完整备份' : '学习进度'}`,
-          'migration.json',
+          compressed ? 'migration.json.gz' : 'migration.json',
         ),
-        'application/json',
+        compressed ? 'application/gzip' : 'application/json',
       )
       const info = saveResultMessage(result)
       if (info.ok)

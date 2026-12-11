@@ -33,6 +33,12 @@ declare global {
     beginStreamFile?: (fileName: string, mime: string) => string
     appendStreamFile?: (token: number, base64: string) => string
     endStreamFile?: (token: number, commit: boolean) => string
+    /**
+     * 2026-12-11：数据库文件直出（.db）。
+     * 原生侧先 WAL checkpoint，再流式复制 momo.db 到「下载」。
+     * → 'ok:<绝对路径>|wal:<剩余字节>|checkpoint:<结果>' | 'err:<原因>'
+     */
+    exportSqliteDb?: (fileName: string) => string
   }
 
   interface Window {

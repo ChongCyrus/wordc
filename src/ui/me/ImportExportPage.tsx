@@ -31,7 +31,6 @@ import { exportBackupToDownloads } from '../../app/utils/auto-backup'
 import {
   datedFileName,
   pickTextFile,
-  readFileAsText,
   saveBlobFileStreaming,
   saveResultMessage,
 } from '../../app/utils/files'
@@ -40,6 +39,7 @@ import { mapContentError } from '../../app/utils/content-errors'
 import { PageShell } from '../components/PageShell'
 import { SectionBand } from '../components/SectionBand'
 import { SettingRow } from '../components/SettingRow'
+import { gzipBlob, readJsonFileMaybeGzip, supportsGzip } from '../../app/utils/compress'
 import { Switch } from '../components/Switch'
 
 function reportText(report: Awaited<ReturnType<typeof importMigration>>): string {
@@ -69,6 +69,12 @@ export default function ImportExportPage() {
        * 因此**轻量导出取消体积上限**（备份恰恰在大数据时最需要）；
        * 完整备份仍保留 64MB 上限（含全量引申图/内容包，且有分项导出替代路径）。
        */
+      /*
+       * 2026-12-11 用户需求：导出体积太大（42MB）。
+       *  - 轻量（学习进度）不再带整份词库：42MB → 约 19MB
+       *    （词库占导出约 62%；换机时先导词库再导进度）
+       *  - 两者都走 gzip：19MB → 约 1.7MB；含词库的完整备份 45MB → 约 7.6MB
+       */
       const text = await exportMigrationText(
         complete
           ? {
@@ -78,17 +84,24 @@ export default function ImportExportPage() {
               // 且超限有「分项导出」替代路径。轻量包已取消上限（流式写入，任意大小可导）。
               maxBytes: FULL_BACKUP_MAX_BYTES,
             }
-          : {},
+          : { includeWords: false },
       )
       /*
        * 2026-12-09 审计补充：大文件写入期间给用户进度反馈。
        * 此前没有任何进度，几十 MB 导出时界面像卡死（用户会以为又要崩）。
        */
-      const blob = new Blob([text], { type: 'application/json' })
+      const raw = new Blob([text], { type: 'application/json' })
+      // 压不动就退回明文（不支持 CompressionStream 的老 WebView 也能用）
+      setBusy(`${complete ? '完整备份' : '导出中'} 压缩中…`)
+      const gz = supportsGzip() ? await gzipBlob(raw) : raw
+      const compressed = gz.size < raw.size
       const result = await saveBlobFileStreaming(
-        blob,
-        datedFileName(`${BRAND.shortName}-${complete ? '完整备份' : '学习进度'}`, 'migration.json'),
-        'application/json',
+        gz,
+        datedFileName(
+          `${BRAND.shortName}-${complete ? '完整备份' : '学习进度'}`,
+          compressed ? 'migration.json.gz' : 'migration.json',
+        ),
+        compressed ? 'application/gzip' : 'application/json',
         (written, total) => {
           if (total <= 0) return
           const pct = Math.min(100, Math.round((written / total) * 100))
@@ -107,9 +120,9 @@ export default function ImportExportPage() {
 
   const importProgress = async () => {
     try {
-      const file = await pickTextFile('.json,application/json')
+      const file = await pickTextFile('.json,.json.gz,.gz,application/json,application/gzip')
       if (!file) return
-      const text = await readFileAsText(file)
+      const text = await readJsonFileMaybeGzip(file)
       setBusy('导入中…')
       const report = await importMigration(text, {
         strategy: 'merge',
@@ -133,9 +146,9 @@ export default function ImportExportPage() {
    */
   const importRareMarks = async () => {
     try {
-      const file = await pickTextFile('.json,application/json')
+      const file = await pickTextFile('.json,.json.gz,.gz,application/json,application/gzip')
       if (!file) return
-      const text = await readFileAsText(file)
+      const text = await readJsonFileMaybeGzip(file)
       const parsed = parseRareMarksPack(text)
       if (!parsed.ok) {
         toast.error(parsed.error)
@@ -166,9 +179,9 @@ export default function ImportExportPage() {
 
   const importProgressReplace = async () => {
     try {
-      const file = await pickTextFile('.json,application/json')
+      const file = await pickTextFile('.json,.json.gz,.gz,application/json,application/gzip')
       if (!file) return
-      const text = await readFileAsText(file)
+      const text = await readJsonFileMaybeGzip(file)
       if (!window.confirm('替换导入会覆盖本机学习状态与复习日志，但会先自动备份当前数据。继续？')) return
       setBusy('替换导入中…')
       const report = await importMigration(text, {
@@ -182,6 +195,41 @@ export default function ImportExportPage() {
       else toast.error(reportText(report))
     } catch (error) {
       toast.error(mapContentError(error, '替换导入失败'))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  /**
+   * 2026-12-11 用户需求：数据库文件直出（.db）。
+   * 原生侧先 WAL checkpoint 再复制 momo.db，最快、体积最小，适合快速完整备份。
+   * 注意：这是原始 SQLite 文件，带有数据库结构版本；跨大版本恢复需谨慎。
+   */
+  const exportSqliteDbFile = async () => {
+    try {
+      const bridge = typeof window === 'undefined' ? undefined : window.MomoBridge
+      if (!bridge?.exportSqliteDb) {
+        toast.error('当前环境不支持数据库直出（需要在 App 内使用）')
+        return
+      }
+      setBusy('导出数据库…')
+      const name = datedFileName(`${BRAND.shortName}-数据库备份`, 'db')
+      const raw = bridge.exportSqliteDb(name)
+      if (raw.startsWith('err:')) {
+        toast.error(raw.slice(4))
+        return
+      }
+      // 形如 ok:<路径>|wal:<字节>|checkpoint:<结果>
+      const path = raw.slice(3).split('|')[0] ?? ''
+      const walMatch = /\|wal:(\d+)/.exec(raw)
+      const walBytes = walMatch ? Number(walMatch[1]) : 0
+      if (walBytes > 0) {
+        toast.error(`数据库已导出，但 WAL 仍有 ${Math.round(walBytes / 1024)}KB 未合并，可能不完整；建议先重启 App 再导一次`)
+      } else {
+        toast.success(`数据库已导出：${path}`)
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '导出数据库失败')
     } finally {
       setBusy(null)
     }
@@ -263,10 +311,10 @@ export default function ImportExportPage() {
 
   const importRoot = async () => {
     try {
-      const file = await pickTextFile('.json,application/json')
+      const file = await pickTextFile('.json,.json.gz,.gz,application/json,application/gzip')
       if (!file) return
       setBusy('导入词根缀源…')
-      const text = await readFileAsText(file)
+      const text = await readJsonFileMaybeGzip(file)
       let parsed: unknown
       try {
         parsed = JSON.parse(text)
@@ -317,10 +365,10 @@ export default function ImportExportPage() {
 
   const importCore = async () => {
     try {
-      const file = await pickTextFile('.json,application/json')
+      const file = await pickTextFile('.json,.json.gz,.gz,application/json,application/gzip')
       if (!file) return
       setBusy('导入本义助记…')
-      const text = await readFileAsText(file)
+      const text = await readJsonFileMaybeGzip(file)
       const preview = await previewCoreSenseMnemonicImport(text)
       if (!preview.ok) {
         toast.error(preview.issues.find((item) => item.level === 'error')?.message ?? '本义助记文件无效')
@@ -357,10 +405,10 @@ export default function ImportExportPage() {
 
   const importDerivation = async () => {
     try {
-      const file = await pickTextFile('.json,application/json')
+      const file = await pickTextFile('.json,.json.gz,.gz,application/json,application/gzip')
       if (!file) return
       setBusy('导入引申图…')
-      const text = await readFileAsText(file)
+      const text = await readJsonFileMaybeGzip(file)
       const parsed = parseDerivationBundle(text)
       if (!parsed.ok) {
         toast.error(`引申图文件无效：${parsed.errors[0] ?? '格式错误'}`)
@@ -382,6 +430,14 @@ export default function ImportExportPage() {
       <div className="mm-list">
         <SettingRow label="导出学习进度" hint="轻量包：词库 + 学习状态 + 设置" value={busy === '导出中…' ? '导出中…' : undefined} disabled={busy !== null} chevron onClick={() => void saveExport(false)} />
         <SettingRow label="完整备份（含引申图/内容包）" hint="体积大、较慢；含额外内容" value={busy === '完整备份…' ? '备份中…' : undefined} disabled={busy !== null} chevron onClick={() => void saveExport(true)} />
+        <SettingRow
+          label="导出数据库文件（.db）"
+          hint="直接复制 SQLite 数据库：最快、体积最小；原始格式，跨大版本恢复需谨慎"
+          value={busy === '导出数据库…' ? '导出中…' : undefined}
+          disabled={busy !== null}
+          chevron
+          onClick={() => void exportSqliteDbFile()}
+        />
         <SettingRow label="导入学习进度" hint="轻量/完整包；会先自动备份" value={busy === '导入中…' ? '导入中…' : undefined} disabled={busy !== null} chevron onClick={() => void importProgress()} />
         <SettingRow
           label="导入不常考标记包"

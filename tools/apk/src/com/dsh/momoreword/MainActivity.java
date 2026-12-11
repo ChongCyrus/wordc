@@ -30,6 +30,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
 import java.io.ByteArrayInputStream;
+import android.database.sqlite.SQLiteDatabase;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -279,6 +280,67 @@ public class MainActivity extends Activity {
          * 浏览历史里可能残留深层页面 → 表现为「返回到时间上的上一页」。
          * 因此根级时由 JS 明确要求退出。
          */
+        /**
+         * 2026-12-11 用户需求：支持「数据库文件直出」（.db）。
+         *
+         * 相比导出 JSON（42MB → gzip 7MB），直接复制 SQLite 文件最快、最小，
+         * 适合快速完整备份 / 应急手工恢复。
+         *
+         * 关键点：必须先做 WAL checkpoint，否则新写入还在 momo.db-wal 里，
+         * 只拷主库会丢最近数据。这里用独立连接执行 `PRAGMA wal_checkpoint(TRUNCATE)`，
+         * 并回报 checkpoint 后 -wal 的剩余字节数（非 0 说明有连接占用，可能不完整）。
+         */
+        @JavascriptInterface
+        public String exportSqliteDb(String fileName) {
+            try {
+                File db = getDatabasePath("momo.db");
+                if (!db.exists()) return "err:数据库文件不存在（可能尚未启用 SQLite 模式）";
+
+                // 1) WAL checkpoint：把 -wal 内容合并回主库
+                long walLeft = -1;
+                try {
+                    SQLiteDatabase conn = SQLiteDatabase.openDatabase(
+                            db.getAbsolutePath(), null, SQLiteDatabase.OPEN_READWRITE);
+                    try {
+                        android.database.Cursor c = conn.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null);
+                        if (c != null) {
+                            try {
+                                if (c.moveToFirst()) walLeft = c.getLong(1);
+                            } finally {
+                                c.close();
+                            }
+                        }
+                    } finally {
+                        conn.close();
+                    }
+                } catch (Throwable ignored) {
+                    walLeft = -2; // checkpoint 没能执行，仍然继续导出主库
+                }
+
+                File wal = new File(db.getAbsolutePath() + "-wal");
+                long walBytes = wal.exists() ? wal.length() : 0;
+
+                // 2) 流式复制主库到「下载」（内存恒定，不经过 base64）
+                String safeName = sanitizeFileName(fileName);
+                java.io.FileInputStream in = new java.io.FileInputStream(db);
+                try {
+                    String ret = saveStreamViaMediaStore(safeName, "application/octet-stream", in, db.length());
+                    if (ret.startsWith("ok:")) {
+                        return ret + "|wal:" + walBytes + "|checkpoint:" + walLeft;
+                    }
+                    return ret;
+                } finally {
+                    try {
+                        in.close();
+                    } catch (Throwable ignored) {
+                    }
+                }
+            } catch (Throwable t) {
+                return "err:" + t.getClass().getSimpleName()
+                        + (t.getMessage() == null ? "" : ":" + t.getMessage());
+            }
+        }
+
         @JavascriptInterface
         public String exitApp() {
             runOnUiThread(new Runnable() {

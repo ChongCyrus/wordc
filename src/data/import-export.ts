@@ -63,6 +63,13 @@ export interface ExportOptions {
   /** 复习日志条数上限（默认 20000，§6.2） */
   maxReviewLogs?: number
   /**
+   * 2026-12-11 用户需求：轻量导出不再带整份词库（占导出体积约 62%）。
+   * 默认 **true**（保持旧行为/完整备份自包含）；轻量「学习进度」传 false，
+   * 体积从 42MB 降到约 19MB，再经 gzip 约 1.7MB。
+   * 换机时需先导词库（词库导出 deck.json）再导进度。
+   */
+  includeWords?: boolean
+  /**
    * 0.3.61：是否包含全量 derivationMap（默认 **false**）。
    * 引申图体积可达数 MB，应使用「我的→数据→整库引申图」bundle 单独导出；
    * false 时迁移包仍包含 words/notes/nc/rootMnemonic/rareMeaningIds/states/settings。
@@ -408,7 +415,10 @@ export async function buildMigrationFile(opts: ExportOptions = {}): Promise<Migr
   const includeDerivationMaps = opts.includeDerivationMaps === true
   // 0.3.61：默认轻量迁移（不含 ~MB 级 derivationMap），避免 WebView 桥 base64 OOM；
   // 需要完整备份时显式 includeDerivationMaps/includeContentPacks。
-  const words: Word[] = includeDerivationMaps
+  const includeWords = opts.includeWords !== false
+  const words: Word[] = !includeWords
+    ? []
+    : includeDerivationMaps
     ? rawWords
     : rawWords.map((word) => {
         if (!word.derivationMap) return word
@@ -437,6 +447,7 @@ export async function buildMigrationFile(opts: ExportOptions = {}): Promise<Migr
     ? await Promise.all([db.packs.toArray(), db.packItems.toArray(), db.contentRejects.toArray()])
     : [[], [], []]
   const excluded: string[] = []
+  if (!includeWords) excluded.push('words')
   if (!includeDerivationMaps) excluded.push('derivationMap')
   if (!includeContentPacks) excluded.push('contentPacks')
   const data: MigrationFileWithMeta['data'] = {

@@ -38,7 +38,15 @@ describe('① 流式分片写入：任意大小可导出（2026-12-09 用户决�
 
   it('轻量导出不再设体积上限（用户决策：备份在大数据时最需要）', () => {
     expect(page).not.toContain('const maxBytes = complete ? FULL_BACKUP_MAX_BYTES : LIGHT_BACKUP_MAX_BYTES')
-    expect(page).toContain(': {},')
+    /*
+     * 2026-12-11：轻量导出的参数从 `{}` 变成 `{ includeWords: false }`
+     *（用户要求减小导出体积；词库占 62%）。但**关键约束不变**：
+     * 轻量分支不能出现 maxBytes（即无体积上限）。
+     */
+    expect(page).toContain('includeWords: false')
+    const lightBranch = page.slice(page.indexOf('exportMigrationText('), page.indexOf('exportMigrationText(') + 600)
+    const lightPart = lightBranch.slice(lightBranch.indexOf(': {'))
+    expect(lightPart.slice(0, 120)).not.toContain('maxBytes')
   })
 
   it('完整备份仍保留上限（含引申图/内容包，量级不同且有分项导出替代）', () => {
