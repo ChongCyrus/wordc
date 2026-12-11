@@ -23,6 +23,13 @@ import java.io.OutputStream;
 public class MomoSqliteOpenHelper extends SQLiteOpenHelper {
     public static final String DB_NAME = "momo.db";
     public static final int DB_VERSION = 3;
+
+    /**
+     * 2026-12-11：`client_ops` 只用于「按 op_id 查重」，覆盖重试窗口即可。
+     * 实测 15 天积累 11475 行 / 55MB（其中 re-rate 单条平均 112KB）。
+     * 保留 2 天足够覆盖任何正常重试，更早的纯属浪费。
+     */
+    private static final long CLIENT_OPS_TTL_MS = 2L * 24 * 60 * 60 * 1000;
     public static final String E_DOWNGRADE = "E_DOWNGRADE";
 
     private final Context context;
@@ -52,6 +59,26 @@ public class MomoSqliteOpenHelper extends SQLiteOpenHelper {
         // "Queries can be performed using SQLiteDatabase query or rawQuery methods only"。
         pragma(db, "PRAGMA synchronous=FULL");
         pragma(db, "PRAGMA busy_timeout=5000");
+        pruneClientOps(db);
+    }
+
+    /**
+     * 2026-12-11：清理过期的幂等操作日志（修「数据库备份 139MB 异常偏大」）。
+     * client_ops 只在「按 op_id 反查是否已执行」时用到，保留最近 2 天即可；
+     * 更早的记录没有任何读取路径（已核对：仅 plan-sqlite/study-sqlite 按 op_id 查）。
+     */
+    private void pruneClientOps(SQLiteDatabase db) {
+        try {
+            long cutoff = System.currentTimeMillis() - CLIENT_OPS_TTL_MS;
+            db.execSQL("DELETE FROM client_ops WHERE at < " + cutoff);
+        } catch (Throwable ignored) {
+            // 清理失败不影响启动；下次打开再试
+        }
+    }
+
+    /** 供导出前主动清理（导出时拿不到 helper 的 db，走独立连接） */
+    public static long clientOpsTtlMs() {
+        return CLIENT_OPS_TTL_MS;
     }
 
     private static void pragma(SQLiteDatabase db, String sql) {
@@ -151,6 +178,7 @@ public class MomoSqliteOpenHelper extends SQLiteOpenHelper {
                 + "at INTEGER NOT NULL,"
                 + "result_json TEXT"
                 + ")");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_client_ops_at ON client_ops(at)");
 
         db.execSQL("CREATE TABLE IF NOT EXISTS diag ("
                 + "id INTEGER PRIMARY KEY AUTOINCREMENT,"

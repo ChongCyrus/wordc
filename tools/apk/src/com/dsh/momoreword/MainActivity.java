@@ -320,11 +320,54 @@ public class MainActivity extends Activity {
                 File wal = new File(db.getAbsolutePath() + "-wal");
                 long walBytes = wal.exists() ? wal.length() : 0;
 
-                // 2) 流式复制主库到「下载」（内存恒定，不经过 base64）
-                String safeName = sanitizeFileName(fileName);
-                java.io.FileInputStream in = new java.io.FileInputStream(db);
+                // 2) 清理过期幂等日志（导出前做一次，保证副本不含陈旧数据）
+                File source = db;
+                File compact = null;
                 try {
-                    String ret = saveStreamViaMediaStore(safeName, "application/octet-stream", in, db.length());
+                    SQLiteDatabase conn = SQLiteDatabase.openDatabase(
+                            db.getAbsolutePath(), null, SQLiteDatabase.OPEN_READWRITE);
+                    try {
+                        long cutoff = System.currentTimeMillis()
+                                - com.wordc.app.sqlite.MomoSqliteOpenHelper.clientOpsTtlMs();
+                        conn.execSQL("DELETE FROM client_ops WHERE at < " + cutoff);
+                    } finally {
+                        conn.close();
+                    }
+                    /*
+                     * 3) VACUUM INTO：生成**紧凑副本**（顺带回收已删页），
+                     * 否则直接拷原文件会保留空洞页，体积虚高。
+                     * VACUUM INTO 需 SQLite 3.27+（Android 10+）；失败则退回直拷主库。
+                     */
+                    File dir = new File(getCacheDir(), "export-tmp");
+                    if (!dir.exists()) dir.mkdirs();
+                    compact = new File(dir, "db-export-" + System.currentTimeMillis() + ".db");
+                    try {
+                        SQLiteDatabase conn2 = SQLiteDatabase.openDatabase(
+                                db.getAbsolutePath(), null, SQLiteDatabase.OPEN_READWRITE);
+                        try {
+                            String escaped = compact.getAbsolutePath().replace("'", "''");
+                            conn2.execSQL("VACUUM INTO '" + escaped + "'");
+                            if (compact.exists() && compact.length() > 0) source = compact;
+                        } finally {
+                            conn2.close();
+                        }
+                    } catch (Throwable ignored) {
+                        // 老系统不支持 VACUUM INTO：保留 source=db（直拷）
+                        if (compact != null && compact.exists()) {
+                            //noinspection ResultOfMethodCallIgnored
+                            compact.delete();
+                        }
+                        compact = null;
+                    }
+                } catch (Throwable ignored) {
+                    source = db;
+                }
+
+                // 4) 流式复制到「下载」（内存恒定，不经过 base64）
+                String safeName = sanitizeFileName(fileName);
+                java.io.FileInputStream in = new java.io.FileInputStream(source);
+                try {
+                    String ret = saveStreamViaMediaStore(safeName, "application/octet-stream", in, source.length());
                     if (ret.startsWith("ok:")) {
                         return ret + "|wal:" + walBytes + "|checkpoint:" + walLeft;
                     }
@@ -333,6 +376,10 @@ public class MainActivity extends Activity {
                     try {
                         in.close();
                     } catch (Throwable ignored) {
+                    }
+                    if (compact != null) {
+                        //noinspection ResultOfMethodCallIgnored
+                        compact.delete();
                     }
                 }
             } catch (Throwable t) {

@@ -60,7 +60,8 @@ describe('.db 直出', () => {
 
   it('导出走流式复制，不经过 base64（避免 OOM）', () => {
     const i = java.indexOf('public String exportSqliteDb')
-    const body = java.slice(i, i + 1800)
+    // 方法体变长了（多了清理 + VACUUM INTO），窗口相应放大
+    const body = java.slice(i, i + 4200)
     expect(body).toContain('FileInputStream')
     expect(body).toContain('saveStreamViaMediaStore')
     expect(body).not.toContain('Base64')
@@ -74,5 +75,47 @@ describe('.db 直出', () => {
   it('桥类型与 UI 入口都在', () => {
     expect(dts).toContain('exportSqliteDb?')
     expect(page).toContain('导出数据库文件（.db）')
+  })
+})
+
+/**
+ * 2026-12-11 用户报障：.db 导出 139MB「正常吗」
+ *
+ * 实测该 .db 构成：client_ops 54.9MB(41%) + content_kv 50.6MB(38%)
+ *                 + review_logs 16.1MB(12%) + states/plans 3.5MB
+ * 其中 client_ops 是「按 op_id 查重」的幂等日志，15 天攒了 11475 行，
+ * 且 re-rate 单条 result_json 平均 112KB（存了整份 state 快照）。
+ * 它只在重试窗口内有用，早期记录无任何读取路径 → 属可清理的虚胖。
+ */
+describe('数据库文件不再虚胖', () => {
+  const helper = readFileSync('tools/apk/src/com/dsh/momoreword/sqlite/MomoSqliteOpenHelper.java', 'utf8')
+
+  it('client_ops 有 TTL 清理（保留 2 天，覆盖重试窗口）', () => {
+    expect(helper).toContain('CLIENT_OPS_TTL_MS')
+    expect(helper).toContain('DELETE FROM client_ops WHERE at <')
+  })
+
+  it('在 onOpen 时清理，保证老库升级后也能瘦下来', () => {
+    const i = helper.indexOf('public void onOpen')
+    expect(helper.slice(i, i + 600)).toContain('pruneClientOps(db)')
+  })
+
+  it('client_ops 有 at 索引，避免清理时全表扫', () => {
+    expect(helper).toContain('CREATE INDEX IF NOT EXISTS idx_client_ops_at ON client_ops(at)')
+  })
+
+  it('.db 导出前清理 + VACUUM INTO 生成紧凑副本', () => {
+    const i = java.indexOf('public String exportSqliteDb')
+    const body = java.slice(i, i + 4200)
+    expect(body).toContain('DELETE FROM client_ops WHERE at <')
+    expect(body).toContain('VACUUM INTO')
+    expect(body).toContain('source = compact')
+  })
+
+  it('老系统不支持 VACUUM INTO 时退回直拷（功能不中断）', () => {
+    const i = java.indexOf('public String exportSqliteDb')
+    const body = java.slice(i, i + 4200)
+    expect(body).toContain('source = db')
+    expect(body).toContain('catch (Throwable ignored)')
   })
 })
