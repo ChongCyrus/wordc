@@ -150,6 +150,9 @@ export interface ExamFreqImportReport {
   skippedUnknown: number
   skippedInvalid: number
   failed: Array<{ headword: string; error: string }>
+  /** 回读校验：抽查了多少个词、其中有多少确实带上了频次 */
+  verified?: number
+  verifySample?: number
   deckId?: string
   error?: string
 }
@@ -281,6 +284,26 @@ export async function importExamFreqPack(
       }
       opts.onProgress?.({ done: Math.min(i + BATCH, toWrite.length), total: toWrite.length })
     }
+    /*
+     * 2026-12-12 诊断（用户报「导入成功但看不到频次」）：
+     * 写完立即回读几个词，确认值真的落到 words 表里。
+     * 若回读为空，说明写入路径有问题（例如 SQLite 模式下 cache 被后续重建覆盖），
+     * 这份诊断能让 UI 直接报出来，而不是让用户猜。
+     */
+    try {
+      const sample = toWrite.slice(0, Math.min(5, toWrite.length))
+      const reread = await db.words.bulkGet(sample.map((w) => w.id))
+      const verified = reread.filter((w) => typeof w?.examFrequencyScore === 'number').length
+      if (sample.length > 0 && verified === 0) {
+        report.error =
+          '写入后回读不到频次：可能是缓存被覆盖，请重启 App 后重新导入（若仍失败请反馈）'
+      }
+      report.verified = verified
+      report.verifySample = sample.length
+    } catch {
+      /* 诊断失败不影响导入结果 */
+    }
+
     report.ok = report.failed.length === 0
     return report
   } catch (error) {

@@ -101,3 +101,41 @@ describe('频次导入性能与完整性', () => {
     expect(putCalls).toBeLessThan(20)
   })
 })
+
+describe('导入回读校验（诊断「提示成功但看不到」）', () => {
+  beforeEach(async () => {
+    await resetDatabase()
+  })
+
+  it('导入后回读能读到频次（证明写入真的落地）', async () => {
+    const { deckId, words } = await seedMany(50)
+    const parsed = parseExamFreqPack(
+      JSON.stringify({
+        format: 'momo-exam-freq',
+        formatVersion: 1,
+        items: words.map((w) => ({ headword: w.headword, examFrequencyScore: 6 })),
+      }),
+    )
+    if (!parsed.ok) throw new Error('parse')
+    const report = await importExamFreqPack(parsed.pack, { deckId })
+    expect(report.applied).toBe(50)
+    // 回读抽查必须 >0，且不应报 error
+    expect(report.verified).toBeGreaterThan(0)
+    expect(report.error).toBeUndefined()
+  })
+
+  it('词库不匹配时 applied=0（不会假成功）', async () => {
+    const { deckId } = await seedMany(10)
+    const parsed = parseExamFreqPack(
+      JSON.stringify({
+        format: 'momo-exam-freq',
+        formatVersion: 1,
+        items: [{ headword: 'completely-other-word', examFrequencyScore: 5 }],
+      }),
+    )
+    if (!parsed.ok) throw new Error('parse')
+    const report = await importExamFreqPack(parsed.pack, { deckId })
+    expect(report.applied).toBe(0)
+    expect(report.skippedUnknown).toBe(1)
+  })
+})

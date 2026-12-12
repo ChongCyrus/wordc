@@ -169,12 +169,21 @@ export default function ImportExportPage() {
         toast.error(`导入失败：${report.error}`)
         return
       }
+      /*
+       * 2026-12-12：导入结果必须说清「有没有真的写进去」。
+       * 用户报过「提示导入成功但注释面仍显示未判定」——把回读校验结果一并显示，
+       * 避免成功提示与实际状态不一致。
+       */
       const parts = [
         `已应用 ${report.applied} 个词`,
         report.skippedUnknown > 0 ? `词库无此词 ${report.skippedUnknown}` : '',
         report.skippedInvalid > 0 ? `跳过 ${report.skippedInvalid}（手工判定优先/无效）` : '',
         report.failed.length > 0 ? `失败 ${report.failed.length}` : '',
       ].filter(Boolean)
+      if (report.error) {
+        toast.error(`${parts.join(' · ')}｜${report.error}`)
+        return
+      }
       if (report.failed.length > 0) toast.error(parts.join(' · '))
       else toast.success(parts.join(' · '))
     } catch (error) {
