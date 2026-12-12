@@ -202,7 +202,7 @@ export default function StudyPage() {
   })()
   const markRareCoreSenses = appSettings?.['study.markRareCoreSenses'] !== false
   const hideRareBlocks = appSettings?.['study.hideRareBlocks'] !== false
-  const { session, settings, stage, actions } = study
+  const { session, settings, stage, actions, word } = study
   const stageRef = useRef(stage)
   const ignoreNextPopRef = useRef(false)
   const actionsRef = useRef(actions)
@@ -1535,24 +1535,33 @@ export default function StudyPage() {
             /*
              * 2026-12-12 用户需求：注释面支持查看/手动设置/AI 判定「单词本身」的考研频次。
              */
+            /*
+             * 2026-12-12 真机测试发现：手动设置/撤销频次后**当前页面不刷新**，
+             * 必须退出重进才看到新值。
+             *
+             * 原因：`actions.reloadCurrentWord()` 依赖「今日计划」遍历定位当前词
+             * （loadWordAt 走 plan.wordIds），而这里是**从词库详情打开的注释面**，
+             * 该词不在今日计划里 → 遍历不到 → session 不会更新。
+             *
+             * 修复：改为读 hook 暴露的 `word` state，并用 `refreshUserContent()`
+             * （直接按 wordId 重读，不依赖 plan）。这样两个入口都正确刷新。
+             */
             examFreq={{
-              ...(typeof session.word.examFrequencyScore === 'number'
-                ? { score: session.word.examFrequencyScore }
-                : {}),
-              ...(typeof session.word.examLowFreq === 'boolean' ? { lowFreq: session.word.examLowFreq } : {}),
-              ...(session.word.examFreqSource ? { source: session.word.examFreqSource } : {}),
+              ...(typeof word?.examFrequencyScore === 'number' ? { score: word.examFrequencyScore } : {}),
+              ...(typeof word?.examLowFreq === 'boolean' ? { lowFreq: word.examLowFreq } : {}),
+              ...(word?.examFreqSource ? { source: word.examFreqSource } : {}),
             }}
             examFreqBusy={examFreqBusy}
             onSetExamFreq={(score) => {
               void (async () => {
                 await setExamFrequency(session.word.wordId, { score, source: 'manual' })
-                await actions.reloadCurrentWord()
+                await actions.refreshUserContent()
               })()
             }}
             onClearExamFreq={() => {
               void (async () => {
                 await setExamFrequency(session.word.wordId, { score: null, lowFreq: null, source: 'manual' })
-                await actions.reloadCurrentWord()
+                await actions.refreshUserContent()
               })()
             }}
             onAiMarkExamFreq={() => {
@@ -1578,7 +1587,7 @@ export default function StudyPage() {
                     source: 'ai',
                     skipIfManual: true,
                   })
-                  await actions.reloadCurrentWord()
+                  await actions.refreshUserContent()
                   showToast(
                     written.written
                       ? `考研频次：${r.score}/10${r.lowFreq ? '（低频）' : ''}`

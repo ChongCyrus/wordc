@@ -15,6 +15,7 @@ import {
   requestSourceRecovery,
 } from '../../data'
 import { readDiagnosticFile } from '../../app/utils/auto-backup'
+import { buildExamFreqDiagnostic } from '../../data'
 import { buildSafetyDiagnosticsText, createPreBackup } from '../../app/utils/auto-backup-service'
 import { mapContentError } from '../../app/utils/content-errors'
 import { datedFileName, saveBlobFile, saveResultMessage } from '../../app/utils/files'
@@ -41,6 +42,8 @@ export default function DebugPage() {
     }
   })
   const [busy, setBusy] = useState(false)
+  /** 2026-12-12：单独一个 busy，避免与其它诊断按钮互斥 */
+  const [diagBusy, setDiagBusy] = useState(false)
   const [writeSource, setWriteSource] = useState(() => getLearningWriteSource())
   const [manifestText, setManifestText] = useState('尚未读取 SQLite manifest')
   const [contentState, setContentState] = useState<{
@@ -129,6 +132,33 @@ export default function DebugPage() {
             }
             setBootDiag(next)
             toast.success(next ? '启动诊断已开启（下次启动生效）' : '启动诊断已关闭（下次启动生效）')
+          }}
+        />
+        <SettingRow
+          label="导出考研频次诊断"
+          hint="把「词库/词数/已判定数/抽样」写成文件到 Download/DSH-Go，用于排查导入后看不到频次"
+          value={diagBusy ? '生成中…' : undefined}
+          disabled={busy || diagBusy}
+          chevron
+          onClick={() => {
+            void (async () => {
+              try {
+                setDiagBusy(true)
+                const text = await buildExamFreqDiagnostic()
+                const result = await saveBlobFile(
+                  new Blob([text], { type: 'text/plain' }),
+                  datedFileName('考研频次诊断', 'txt'),
+                  'text/plain',
+                )
+                const info = saveResultMessage(result)
+                if (info.ok) toast.success(info.message)
+                else toast.error(info.message)
+              } catch (error) {
+                toast.error(error instanceof Error ? error.message : '生成诊断失败')
+              } finally {
+                setDiagBusy(false)
+              }
+            })()
           }}
         />
         <SettingRow

@@ -241,6 +241,12 @@ export interface StudyViewModel {
 
 export interface StudyActions {
   reload: () => Promise<void>
+  /**
+   * 2026-12-12：按当前 wordId **直接重读**该词内容并刷新（不依赖今日计划遍历）。
+   * 用于从词库详情打开的注释面里改频次后即时刷新——
+   * `reloadCurrentWord()` 依赖 plan.wordIds 定位，详情模式下找不到词就不刷新。
+   */
+  refreshUserContent: () => Promise<void>
   rate: (rating: Rating) => Promise<void>
   boardTap: () => Promise<void>
   markMeaning: (meaningId: string) => Promise<void>
@@ -492,6 +498,16 @@ export function useStudySession(options?: {
             ? { meaningId: (phrase as { meaningId?: string }).meaningId }
             : {}),
         })),
+        /*
+         * 2026-12-12 根因修复：这里原来**手动挑选**字段，新增的考研频次没被带上，
+         * 于是注释面永远读到 undefined → 一直显示「未判定」。
+         * （数据其实早已写进 words 表：高级筛选能命中 2542 个词就是证据。）
+         */
+        ...(typeof source.examLowFreq === 'boolean' ? { examLowFreq: source.examLowFreq } : {}),
+        ...(typeof source.examFrequencyScore === 'number'
+          ? { examFrequencyScore: source.examFrequencyScore }
+          : {}),
+        ...(source.examFreqSource ? { examFreqSource: source.examFreqSource } : {}),
       }
     },
     [],
@@ -2143,6 +2159,7 @@ export function useStudySession(options?: {
       continueForward: handleContinueForward,
       refreshPlan: handleRefreshPlan,
       reloadCurrentWord: handleReloadCurrentWord,
+      refreshUserContent,
       saveUserNote,
       deleteUserNoteById,
       saveUserMnemonic,

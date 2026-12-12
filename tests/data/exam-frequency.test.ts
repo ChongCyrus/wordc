@@ -10,6 +10,7 @@ import {
   importExamFreqPack,
   parseExamFreqPack,
   queryAdvancedFilter,
+  getTodayPlan,
   resetDatabase,
   setExamFrequency,
   sortByExamFrequencyStable,
@@ -200,5 +201,139 @@ describe('数据包导入', () => {
     const report = await importExamFreqPack(parsed.pack, { deckId })
     expect(report.applied).toBe(1)
     expect(report.skippedUnknown).toBe(1)
+  })
+})
+
+describe('跨词库匹配（修「导入成功但看不到」根因）', () => {
+  beforeEach(async () => {
+    await resetDatabase()
+  })
+
+  it('未指定 deckId 时，跨所有词库按词形写入', async () => {
+    // 两个词库都有 inhibit
+    const d1 = await createDeck({ name: '商业词表', source: 'builtin' } as never)
+    const d2 = await createDeck({ name: '大纲', source: 'builtin' } as never)
+    await getDb().words.bulkPut([
+      {
+        id: 'a:inhibit', deckId: d1.id, headword: 'inhibit', headwordLower: 'inhibit',
+        meanings: [{ id: 'a:inhibit-m1', cn: '抑制', pos: 'v' }], examples: [], phrases: [], mnemonics: [],
+      },
+      {
+        id: 'b:inhibit', deckId: d2.id, headword: 'inhibit', headwordLower: 'inhibit',
+        meanings: [{ id: 'b:inhibit-m1', cn: '抑制', pos: 'v' }], examples: [], phrases: [], mnemonics: [],
+      },
+    ] as never)
+    const parsed = parseExamFreqPack(
+      JSON.stringify({
+        format: 'momo-exam-freq',
+        formatVersion: 1,
+        items: [{ headword: 'inhibit', examFrequencyScore: 5 }],
+      }),
+    )
+    if (!parsed.ok) throw new Error('parse')
+    // 不传 deckId → 跨库
+    const report = await importExamFreqPack(parsed.pack)
+    expect(report.applied).toBe(2)
+    const w1 = await getDb().words.get('a:inhibit')
+    const w2 = await getDb().words.get('b:inhibit')
+    expect(w1!.examFrequencyScore).toBe(5)
+    expect(w2!.examFrequencyScore).toBe(5)
+  })
+
+  it('显式传 deckId 时仍只写该库', async () => {
+    const d1 = await createDeck({ name: 'A', source: 'builtin' } as never)
+    const d2 = await createDeck({ name: 'B', source: 'builtin' } as never)
+    await getDb().words.bulkPut([
+      { id: 'x1', deckId: d1.id, headword: 'vanish', headwordLower: 'vanish', meanings: [{ id: 'x1-m', cn: '消失', pos: 'v' }], examples: [], phrases: [], mnemonics: [] },
+      { id: 'x2', deckId: d2.id, headword: 'vanish', headwordLower: 'vanish', meanings: [{ id: 'x2-m', cn: '消失', pos: 'v' }], examples: [], phrases: [], mnemonics: [] },
+    ] as never)
+    const parsed = parseExamFreqPack(
+      JSON.stringify({ format: 'momo-exam-freq', formatVersion: 1, items: [{ headword: 'vanish', examFrequencyScore: 7 }] }),
+    )
+    if (!parsed.ok) throw new Error('parse')
+    const report = await importExamFreqPack(parsed.pack, { deckId: d1.id })
+    expect(report.applied).toBe(1)
+    expect((await getDb().words.get('x1'))!.examFrequencyScore).toBe(7)
+    expect((await getDb().words.get('x2'))!.examFrequencyScore).toBeUndefined()
+  })
+})
+
+/**
+ * 2026-12-12 真机测试发现的加词 bug（两个）：
+ *  1) 手动模式（未选词）不传考研频次过滤 → 加进来的是未判定词
+ *  2) 勾了「按考频排序」但手动/wordIds 路径不排序 → 顺序仍是词库顺序
+ */
+describe('加词：过滤与排序必须真正生效', () => {
+  beforeEach(async () => {
+    await resetDatabase()
+  })
+
+  it('sortByExamFrequency 对显式 wordIds 也生效（按分数降序）', async () => {
+    const deck = await createDeck({ name: 'D', source: 'builtin' } as never)
+    const deckId = (deck as { id: string }).id
+    // 三个词：分数 2 / 9 / 5，词库顺序是 low, high, mid
+    await getDb().words.bulkPut([
+      { id: 'a', deckId, headword: 'aaa', headwordLower: 'aaa', order: 1, meanings: [{ id: 'a-m', cn: '义', pos: 'n' }], examples: [], phrases: [], mnemonics: [], examFrequencyScore: 2, examLowFreq: true },
+      { id: 'b', deckId, headword: 'bbb', headwordLower: 'bbb', order: 2, meanings: [{ id: 'b-m', cn: '义', pos: 'n' }], examples: [], phrases: [], mnemonics: [], examFrequencyScore: 9, examLowFreq: false },
+      { id: 'c', deckId, headword: 'ccc', headwordLower: 'ccc', order: 3, meanings: [{ id: 'c-m', cn: '义', pos: 'n' }], examples: [], phrases: [], mnemonics: [], examFrequencyScore: 5, examLowFreq: false },
+    ] as never)
+    const { appendNewWordsToTodayPlan } = await import('../../src/data/plans.repo')
+    const result = await appendNewWordsToTodayPlan(
+      { wordIds: ['a', 'b', 'c'], mode: 'manual', sortByExamFrequency: true },
+      Date.now(),
+    )
+    void result
+    const plan = await getTodayPlan()
+    // 计划里这三个词的相对顺序应为 b(9) → c(5) → a(2)
+    const idx = (id: string) => plan.wordIds.indexOf(id)
+    expect(idx('b')).toBeGreaterThanOrEqual(0)
+    expect(idx('b')).toBeLessThan(idx('c'))
+    expect(idx('c')).toBeLessThan(idx('a'))
+  })
+})
+
+describe('加词过滤：排除低频 / 频次区间', () => {
+  beforeEach(async () => {
+    await resetDatabase()
+  })
+
+  async function seedForPick() {
+    const deck = await createDeck({ name: 'D', source: 'builtin' } as never)
+    const deckId = (deck as { id: string }).id
+    const mk = (id: string, hw: string, order: number, score?: number, low?: boolean) => ({
+      id, deckId, headword: hw, headwordLower: hw, order,
+      meanings: [{ id: `${id}-m`, cn: '义', pos: 'n' }],
+      examples: [], phrases: [], mnemonics: [],
+      ...(score != null ? { examFrequencyScore: score } : {}),
+      ...(low != null ? { examLowFreq: low } : {}),
+    })
+    await getDb().words.bulkPut([
+      mk('l1', 'lowone', 1, 1, true),
+      mk('l2', 'lowtwo', 2, 2, true),
+      mk('n1', 'normone', 3, 8, false),
+      mk('n2', 'normtwo', 4, 9, false),
+      mk('u1', 'unknownone', 5),
+    ] as never)
+    return deckId
+  }
+
+  it('excludeLowFreq 排除低频词，但保留未判定词', async () => {
+    const deckId = await seedForPick()
+    const { pickUnlearnedNewWords } = await import('../../src/data/plans.repo')
+    const picked = await pickUnlearnedNewWords({ deckId, count: 10, mode: 'order', excludeLowFreq: true })
+    const ids = picked.map((w) => w.id)
+    expect(ids).not.toContain('l1')
+    expect(ids).not.toContain('l2')
+    expect(ids).toContain('n1')
+    expect(ids).toContain('u1') // 未判定不排除
+  })
+
+  it('minScore/maxScore 只取区间内，未判定不纳入', async () => {
+    const deckId = await seedForPick()
+    const { pickUnlearnedNewWords } = await import('../../src/data/plans.repo')
+    const picked = await pickUnlearnedNewWords({ deckId, count: 10, mode: 'order', minScore: 8, maxScore: 10 })
+    const ids = picked.map((w) => w.id)
+    expect(new Set(ids)).toEqual(new Set(['n1', 'n2']))
+    expect(ids).not.toContain('u1')
   })
 })

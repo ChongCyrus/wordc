@@ -1612,8 +1612,19 @@ export async function appendNewWordsToTodayPlan(
           ).map((word) => word.id)
     const requested = opts.wordIds?.length ?? opts.count ?? 20
     if (picked.length === 0) return { added: 0, requested, plan }
+    /*
+     * 2026-12-12 真机测试发现：排序只在 pickUnlearnedNewWords 内部生效，
+     * 而「手动选词（wordIds 非空）」这条路径直接用了传入顺序 → 勾了「按考频排序」也不生效。
+     * 这里在写入前统一排一次，两条路径都覆盖。
+     */
+    let orderedIds = picked
+    if (opts.sortByExamFrequency === true && picked.length > 1) {
+      const rows = await getDb().words.bulkGet(picked)
+      const sorted = sortByExamFrequencyStable(rows.filter((word): word is Word => Boolean(word)))
+      orderedIds = sorted.map((word) => word.id)
+    }
     const result = await appendWordsToTodayPlanSqlite(
-      { wordIds: picked, source: mode === 'order' ? 'order' : mode === 'random' ? 'random' : 'manual' },
+      { wordIds: orderedIds, source: mode === 'order' ? 'order' : mode === 'random' ? 'random' : 'manual' },
       now,
     )
     return { added: result.added, requested, plan: result.plan }
@@ -1635,8 +1646,21 @@ export async function appendNewWordsToTodayPlan(
       mode: mode === 'order' ? 'order' : 'random',
       ...(opts.seed != null ? { seed: opts.seed } : {}),
       excludeIds: [...existing],
+      /* 2026-12-12：此前 IDB 分支没传这些条件，导致过滤在非 SQLite 环境下失效 */
+      ...(opts.excludeLowFreq != null ? { excludeLowFreq: opts.excludeLowFreq } : {}),
+      ...(opts.minScore != null ? { minScore: opts.minScore } : {}),
+      ...(opts.maxScore != null ? { maxScore: opts.maxScore } : {}),
+      ...(opts.sortByExamFrequency != null ? { sortByExamFrequency: opts.sortByExamFrequency } : {}),
     })
     ids = picked.map((word) => word.id)
+  }
+  /*
+   * 2026-12-12：显式 wordIds 路径也要按考频排序（此前只有 picker 内部排）。
+   */
+  if (opts.sortByExamFrequency === true && ids.length > 1) {
+    const rows = await getDb().words.bulkGet(ids)
+    const sorted = sortByExamFrequencyStable(rows.filter((word): word is Word => Boolean(word)))
+    ids = sorted.map((word) => word.id)
   }
   const requested = opts.wordIds?.length ?? opts.count ?? 20
   if (ids.length === 0) return { added: 0, requested, plan }

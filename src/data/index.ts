@@ -1282,6 +1282,7 @@ export {
   setExamFrequencyBatch,
   parseExamFreqPack,
   importExamFreqPack,
+  buildExamFreqDiagnostic,
   EXAM_FREQ_PACK_FORMAT,
   type ExamFreqPack,
   type ExamFreqImportReport,

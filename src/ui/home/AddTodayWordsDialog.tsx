@@ -136,9 +136,17 @@ export function AddTodayWordsDialog({ open, onClose }: { open: boolean; onClose:
       }
       let result
       if (mode === 'manual') {
+        /*
+         * 2026-12-12 真机测试发现：手动模式下**没选任何词**时（直接点添加），
+         * 内部会退化成「自动挑词」，但这里没把考研频次过滤条件传下去，
+         * 于是「不包含考研低频词 / 频次区间」完全失效（实测加进来的是 0 分未判定词）。
+         * 现在与自动模式一致地传参；wordIds 非空时内部优先用 wordIds，不受影响。
+         */
         result = await appendNewWordsToTodayPlan({
           wordIds: selected,
           mode: 'manual',
+          ...(excludeLowFreq ? { excludeLowFreq: true } : {}),
+          ...(freqRange[0] > 1 || freqRange[1] < 10 ? { minScore: freqRange[0], maxScore: freqRange[1] } : {}),
           sortByExamFrequency: sortByFreq,
         })
       } else {

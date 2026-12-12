@@ -218,16 +218,45 @@ export async function importExamFreqPack(
   }
   try {
     const db = getDb()
+    /*
+     * 2026-12-12 根因修复（用户三次反馈「导入成功但仍是未判定」）：
+     *
+     * 原实现**只在「当前选中词库」里按词形匹配**。但用户实际学习的词库
+     * 可能不是 settings.data.selectedDeckId 指向的那个（例如在词库详情里
+     * 看的是商业词表，而 selectedDeckId 还是别的库），于是 byLower 为空 →
+     * 所有词都 skippedUnknown → applied=0，UI 却只是「已应用 0 个词」，
+     * 看起来像成功。
+     *
+     * 现在：**跨全部词库按 headwordLower 匹配**（频次是单词本身的属性，
+     * 与哪个词库无关；同一个词在多个库里应拿到同一频次）。
+     * 若调用方显式传 deckId，仍只在该库内匹配（保持可控）。
+     */
     let deckId = opts.deckId
-    if (!deckId) {
+    let words: Word[]
+    if (deckId) {
+      words = await db.words.where('deckId').equals(deckId).toArray()
+    } else {
+      words = await db.words.toArray()
       const { getSettings } = await import('./settings.repo')
-      deckId = (await getSettings())['data.selectedDeckId'] || undefined
+      const selected = (await getSettings())['data.selectedDeckId']
+      if (selected) report.deckId = selected
     }
-    if (!deckId) return { ...report, error: '没有指定词库，也没有当前词库' }
-    report.deckId = deckId
-
-    const words = await db.words.where('deckId').equals(deckId).toArray()
-    const byLower = new Map(words.map((w) => [w.headwordLower, w]))
+    if (words.length === 0) {
+      return {
+        ...report,
+        error: '词库里读不到任何单词（本地内容库可能未加载），请重启 App 后重试',
+      }
+    }
+    /*
+     * 同一 headwordLower 可能在多个词库出现 → 全部写入（频次与词库无关）。
+     */
+    const byLower = new Map<string, Word[]>()
+    for (const w of words) {
+      const key = w.headwordLower
+      const list = byLower.get(key)
+      if (list) list.push(w)
+      else byLower.set(key, [w])
+    }
 
     /*
      * 2026-12-12 性能修复（用户反馈「导入太慢」）：
@@ -241,13 +270,9 @@ export async function importExamFreqPack(
     const now = Date.now()
     const toWrite: Word[] = []
     for (const item of pack.items) {
-      const word = byLower.get(item.headword.toLowerCase())
-      if (!word) {
+      const matched = byLower.get(item.headword.toLowerCase())
+      if (!matched || matched.length === 0) {
         report.skippedUnknown += 1
-        continue
-      }
-      if (word.examFreqSource === 'manual' && !opts.overwriteManual) {
-        report.skippedInvalid += 1
         continue
       }
       const score = item.examFrequencyScore
@@ -255,13 +280,19 @@ export async function importExamFreqPack(
         report.skippedInvalid += 1
         continue
       }
-      toWrite.push({
-        ...word,
-        examFrequencyScore: score,
-        examLowFreq: typeof item.examLowFreq === 'boolean' ? item.examLowFreq : score <= 3,
-        examFreqCheckedAt: now,
-        examFreqSource: 'import',
-      })
+      let wroteOne = false
+      for (const word of matched) {
+        if (word.examFreqSource === 'manual' && !opts.overwriteManual) continue
+        toWrite.push({
+          ...word,
+          examFrequencyScore: score,
+          examLowFreq: typeof item.examLowFreq === 'boolean' ? item.examLowFreq : score <= 3,
+          examFreqCheckedAt: now,
+          examFreqSource: 'import',
+        })
+        wroteOne = true
+      }
+      if (!wroteOne) report.skippedInvalid += 1
     }
 
     /*
@@ -309,4 +340,78 @@ export async function importExamFreqPack(
   } catch (error) {
     return { ...report, error: error instanceof Error ? error.message : String(error) }
   }
+}
+
+/**
+ * 2026-12-12 诊断：把「频次数据在本机到底是什么状态」写成文本报告。
+ *
+ * 为什么需要：用户三次反馈「导入成功但注释面仍显示未判定」，
+ * 而单看 UI 无法区分「词库不匹配 / 写入失败 / 读取路径没带上」。
+ * 这份报告把三个环节的实际数据都打出来，一次定位。
+ */
+export async function buildExamFreqDiagnostic(): Promise<string> {
+  const lines: string[] = []
+  const db = getDb()
+  const stamp = new Date().toISOString()
+  lines.push(`考研频次诊断 @ ${stamp}`)
+  lines.push('')
+
+  try {
+    const { getSettings } = await import('./settings.repo')
+    const selected = (await getSettings())['data.selectedDeckId']
+    lines.push(`当前选中词库 id: ${String(selected ?? '(空)')}`)
+  } catch (error) {
+    lines.push(`读设置失败: ${error instanceof Error ? error.message : String(error)}`)
+  }
+  lines.push('')
+
+  try {
+    const decks = await db.decks.toArray()
+    lines.push(`词库数: ${decks.length}`)
+    const allWords = await db.words.toArray()
+    lines.push(`words 表总词数: ${allWords.length}`)
+    lines.push('')
+
+    lines.push('各词库词数 / 其中已判定频次数:')
+    const byDeck = new Map<string, { total: number; scored: number }>()
+    for (const w of allWords) {
+      const entry = byDeck.get(w.deckId) ?? { total: 0, scored: 0 }
+      entry.total += 1
+      if (typeof w.examFrequencyScore === 'number') entry.scored += 1
+      byDeck.set(w.deckId, entry)
+    }
+    for (const deck of decks) {
+      const entry = byDeck.get(deck.id) ?? { total: 0, scored: 0 }
+      const known = ['kaoyan-2027-dagang', 'kaoyan-2027-dagang'].includes(deck.id) ? ' [内置]' : ''
+      lines.push(`  ${deck.id}${known}「${deck.name}」: ${entry.total} 词，已判定 ${entry.scored}`)
+    }
+    lines.push('')
+
+    const scored = allWords.filter((w) => typeof w.examFrequencyScore === 'number')
+    lines.push(`全库已判定频次: ${scored.length} / ${allWords.length}`)
+    lines.push('')
+    lines.push('抽样（前 15 个已判定的词）:')
+    for (const w of scored.slice(0, 15)) {
+      lines.push(
+        `  ${w.headword} = ${w.examFrequencyScore}/10${w.examLowFreq ? '（低频）' : ''} · 来源 ${w.examFreqSource ?? '?'}`,
+      )
+    }
+    lines.push('')
+    lines.push('关键抽查:')
+    for (const probe of ['inhibit', 'abdomen', 'above', 'abrupt']) {
+      const hit = allWords.find((w) => w.headwordLower === probe)
+      if (!hit) {
+        lines.push(`  ${probe}: 本机 words 表里没有这个词`)
+      } else {
+        lines.push(
+          `  ${probe}: deck=${hit.deckId} score=${
+            typeof hit.examFrequencyScore === 'number' ? hit.examFrequencyScore : '未判定'
+          } source=${hit.examFreqSource ?? '-'}`,
+        )
+      }
+    }
+  } catch (error) {
+    lines.push(`读 words 失败: ${error instanceof Error ? error.message : String(error)}`)
+  }
+  return lines.join('\n')
 }
