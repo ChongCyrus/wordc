@@ -1164,10 +1164,18 @@ export default function StudyPage() {
       }
       const result = await runNcPipeline({
         markRare: async () => {
+          /*
+           * 2026-12-12 用户指出的关键风险：
+           * 只发 index+cn 时，AI 不知道哪些义项已被隐藏；它在「去冗余选代表」时
+           * 可能把已被标记的义项当作代表保留 → 写回并集后该等价组全被标记、
+           * 一个可见代表都不剩。所以必须把 marked 状态一起发过去。
+           */
+          const markedIdSet = new Set(rareMeaningIds)
           const sources = current.word.meanings.map((meaning, index) => ({
             index: index + 1,
             cn: meaning.cn,
             ...(meaning.pos ? { pos: meaning.pos } : {}),
+            ...(meaning.meaningId && markedIdSet.has(meaning.meaningId) ? { marked: true } : {}),
           }))
           const coreSenseSources = study.coreSenses.map((sense, index) => ({
             index: index + 1,
@@ -1190,7 +1198,30 @@ export default function StudyPage() {
             const code = (error as { code?: string })?.code
             return { ok: false, message: `不常考：${aiErrorMessage(code, 'AI 标记失败')}` }
           }
-          const ids = rare.rareMeaningIndexes
+          /*
+           * 2026-12-12 用户要求：默认在「已标记」基础上增量标记。
+           *
+           * 但仅靠提示词约束 AI「每组留一个未标记代表」不够可靠——模型可能不遵守。
+           * 这里加一道**硬兜底**：若本次判定导致「某词的含义被全部标记」，
+           * 就把 AI 选中的标记回退到「至少保留一个未标记」的状态
+           * （优先保留 AI 未标记的第一个义项；若 AI 全标了，则保留 index 最小的未标记项）。
+           */
+          let newIndexes = [...new Set(rare.rareMeaningIndexes)].filter(
+            (index) => index >= 1 && index <= current.word.meanings.length,
+          )
+          const totalMeanings = current.word.meanings.length
+          const markedAfter = new Set([...rareMeaningIds])
+          for (const index of newIndexes) {
+            const id = current.word.meanings[index - 1]?.meaningId
+            if (id) markedAfter.add(id)
+          }
+          if (totalMeanings > 1 && markedAfter.size >= totalMeanings) {
+            // 已全标：取消对「最小 index」那个义项的新增标记，保证留一个可见代表
+            const keepIndex = newIndexes.includes(1) ? 1 : Math.min(...newIndexes)
+            newIndexes = newIndexes.filter((index) => index !== keepIndex)
+            showToast(`已避免「${current.word.headword}」全部含义被标记：保留第 ${keepIndex} 条可见`)
+          }
+          const ids = newIndexes
             .map((index) => current.word.meanings[index - 1]?.meaningId)
             .filter((id): id is string => Boolean(id))
           const coreIndexes = (rare.rareCoreSenseIndexes ?? []).filter(

@@ -479,7 +479,17 @@ export const PROMPT_VERSION_DERIVATION_MAP = 'v1.5-derivation-map'
 export interface DerivationMapSource {
   word: string
   /** 含义集合（默认输入） */
-  meanings: Array<{ index: number; cn: string; pos?: string }>
+  meanings: Array<{
+    index: number
+    cn: string
+    pos?: string
+    /**
+     * 2026-12-12：该义项**当前已被标记为不常考**（含历史导入/手工/AI）。
+     * 必须告诉模型，否则它在「去冗余、选代表」时会把一个已被隐藏的义项
+     * 当作代表保留，导致该等价组最终**全被标记**、一个代表都不剩。
+     */
+    marked?: boolean
+  }>
   /**
    * 2026-12-06 用户需求：按本义集合生成时的输入。
    * 传了且 mode='coreSenses' 时，AI 以本义为一等公民归纳生成元并据此分组。
@@ -643,7 +653,14 @@ export function buildDerivationMapUserPrompt(source: DerivationMapSource): strin
       JSON.stringify(senses.map((sense) => ({ index: sense.index, label: sense.label, ...(sense.gloss ? { gloss: sense.gloss } : {}) }))),
       // 2026-12-06：明确说明 meanings 可能是**过滤后**的子集，index 不是连续 1..N
       `meanings（可用于映射的中文含义 c；index 为该 c 的原始序号，**可能不连续**；仅用于建立映射，不要另起一套生成元）：`,
-      JSON.stringify(source.meanings.map((meaning) => ({ index: meaning.index, cn: meaning.cn, ...(meaning.pos ? { pos: meaning.pos } : {}) }))),
+      JSON.stringify(
+      source.meanings.map((meaning) => ({
+        index: meaning.index,
+        cn: meaning.cn,
+        ...(meaning.pos ? { pos: meaning.pos } : {}),
+        ...(meaning.marked ? { marked: true } : {}),
+      })),
+    ),
       '',
       '【本义模式的结构约束（最高优先级，务必遵守）】**图的终点（叶子节点）必须是本义集合里的本义，不是中文含义 c。**',
       '正确结构（从上到下）：',
@@ -670,7 +687,14 @@ export function buildDerivationMapUserPrompt(source: DerivationMapSource): strin
   return [
     `word = ${source.word}`,
     'meanings（全部 c；index 从 1 起；若发现某个 c 不属于该词，可省略不引申）：',
-    JSON.stringify(source.meanings.map((meaning) => ({ index: meaning.index, cn: meaning.cn, ...(meaning.pos ? { pos: meaning.pos } : {}) }))),
+    JSON.stringify(
+      source.meanings.map((meaning) => ({
+        index: meaning.index,
+        cn: meaning.cn,
+        ...(meaning.pos ? { pos: meaning.pos } : {}),
+        ...(meaning.marked ? { marked: true } : {}),
+      })),
+    ),
     '请仿照系统提示中的示例格式，输出 {rootLabel,mermaid?,text?,lines?}；lines 为 text 中每个「- 」行给出 {text,meaningIndexes}（索引来自上面 meanings）；mermaid 用 mindmap 或 flowchart LR，并镜像 text 的层级。',
   ].join('\n')
 }
@@ -695,7 +719,17 @@ export interface NcPromptSource {
   /** 引申图第一段「本义/核心义」原文（可选） */
   rootFirstParagraph?: string
   /** 候选含义（index 为原始 1 起序号） */
-  meanings: Array<{ index: number; cn: string; pos?: string }>
+  meanings: Array<{
+    index: number
+    cn: string
+    pos?: string
+    /**
+     * 2026-12-12：该义项**当前已被标记为不常考**（历史导入/手工/AI 均可能）。
+     * 必须告诉模型：否则它在「去冗余、选代表」时可能把一个已被隐藏的义项
+     * 当作代表保留，导致该等价组最终**全被标记**、一个可见代表都不剩。
+     */
+    marked?: boolean
+  }>
 }
 
 /**
@@ -821,7 +855,17 @@ export interface RareMeaningsPromptSource {
   word: string
   /** 可选：调用方用于把批量结果映射回词（prompt 不使用） */
   wordId?: string
-  meanings: Array<{ index: number; cn: string; pos?: string }>
+  meanings: Array<{
+    index: number
+    cn: string
+    pos?: string
+    /**
+     * 2026-12-12：该义项**当前已被标记为不常考**（历史导入/手工/AI 均可能）。
+     * 必须告诉模型：否则它去冗余选代表时，可能选中一个已被隐藏的义项，
+     * 导致该等价组最终全被标记、一个可见代表都不剩。
+     */
+    marked?: boolean
+  }>
   /** task-208：全部本义（开关开启时传入，供模型同时标不常考本义） */
   coreSenses?: Array<{ index: number; label: string; note?: string; origin?: string }>
 }
@@ -851,8 +895,30 @@ export function buildRareMeaningsUserPrompt(source: RareMeaningsPromptSource, in
   const parts = [
     `word = ${source.word}`,
     'meanings（全部 c；index 从 1 起）：',
-    JSON.stringify(source.meanings.map((meaning) => ({ index: meaning.index, cn: meaning.cn, ...(meaning.pos ? { pos: meaning.pos } : {}) }))),
+    JSON.stringify(
+      source.meanings.map((meaning) => ({
+        index: meaning.index,
+        cn: meaning.cn,
+        ...(meaning.pos ? { pos: meaning.pos } : {}),
+        ...(meaning.marked ? { marked: true } : {}),
+      })),
+    ),
   ]
+  /*
+   * 2026-12-12 用户指出的关键风险：
+   * 若模型不知道哪些义项已被标记，它去冗余时会「选中一个代表保留」，
+   * 而那个代表可能恰好是已标记（已被隐藏）的 —— 写回取并集后整组全灭。
+   * 因此显式说明 marked 的含义与要求。
+   */
+  if (source.meanings.some((m) => m.marked)) {
+    parts.push(
+      '说明：含义中带 "marked":true 的表示**当前已被标为不常考（已隐藏）**。',
+      '要求：',
+      'a) 若某个语义组内已有 marked 的义项，**必须把该组一个未 marked 的义项留作可见代表**（不要只保留 marked 的）；',
+      'b) 若整组都只是低频/生僻义，仍可全部 marked；',
+      'c) 最终必须保证：每个语义组至少有一个**未 marked** 的代表（除非整组都是低频义）。',
+    )
+  }
   if (includeCoreSenses) {
     parts.push(
       'coreSenses（全部本义；index 从 1 起）：',
