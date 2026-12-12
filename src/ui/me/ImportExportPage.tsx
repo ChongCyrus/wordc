@@ -161,7 +161,10 @@ export default function ImportExportPage() {
         return
       }
       setBusy('导入频次中…')
-      const report = await importExamFreqPack(parsed.pack)
+      const report = await importExamFreqPack(parsed.pack, {
+        onProgress: ({ done, total }: { done: number; total: number }) =>
+          setBusy(`导入频次 ${done}/${total}…`),
+      })
       if (report.error) {
         toast.error(`导入失败：${report.error}`)
         return
@@ -503,7 +506,7 @@ export default function ImportExportPage() {
         <SettingRow
           label="导入考研频次包"
           hint="单词本身的「是否考研低频 + 高频程度 1-10」；按词形在当前词库匹配，不覆盖手工判定"
-          value={busy === '导入频次中…' ? '导入中…' : undefined}
+          value={busy?.startsWith('导入频次') ? busy : undefined}
           disabled={busy !== null}
           chevron
           onClick={() => void importExamFreq()}

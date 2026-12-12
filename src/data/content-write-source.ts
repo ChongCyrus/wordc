@@ -111,6 +111,61 @@ export async function saveWordOverlay(word: Word, opts: { skipSqlite?: boolean }
   return { source, revision: 0 }
 }
 
+/**
+ * 2026-12-12：**批量**写 word overlay（性能修复）。
+ *
+ * 背景：导入 2542 个词的频次时，逐词调用 saveWordOverlay 会产生
+ * 「每词一次读 + 一次写」的 SQLite 桥往返（5000+ 次），手机上几十秒。
+ * 这里把所有 overlay 合并成**一次 writeContentRows** + **一次 bulkPut**，
+ * 往返从 5000+ 降到个位数。
+ *
+ * 语义与 saveWordOverlay 保持一致：
+ * - sqlite 模式：先写 content_kv（事实源），成功后写 IDB cache
+ * - idb 模式：直接写 IDB
+ */
+export async function saveWordOverlaysBatch(words: Word[]): Promise<SaveWordContentResult> {
+  if (words.length === 0) return { source: await getContentWriteSource(), revision: 0 }
+  const source = await getContentWriteSource()
+  const now = Date.now()
+  if (source === 'sqlite') {
+    const rows = words.map((word) => ({
+      key: `word-overlay:${word.id}`,
+      kind: 'word-overlay' as const,
+      json: JSON.stringify(wordOverlayOf(word as unknown as Record<string, unknown>)),
+      updatedAt: now,
+    }))
+    const result = await writeContentRows(rows)
+    if (!result.ok) throw new ContentWriteError(result.error ?? 'SQLite 内容写入失败', 'CONTENT_SQLITE_WRITE_FAILED')
+    try {
+      await getDb().words.bulkPut(words)
+      const { noteContentIdbCacheApplied } = await import('./idb-cache')
+      await noteContentIdbCacheApplied({ revision: result.revision, full: false, reason: 'word-overlay-batch-applied' }).catch(
+        () => undefined,
+      )
+    } catch {
+      const { markContentIdbCacheDirty } = await import('./idb-cache')
+      await markContentIdbCacheDirty('word-overlay-batch-cache-write-failed').catch(() => undefined)
+    }
+    try {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('momo:content-changed', { detail: { type: 'word-overlay-batch', count: words.length } }))
+      }
+    } catch {
+      /* ignore */
+    }
+    return { source, revision: result.revision }
+  }
+  await getDb().words.bulkPut(words)
+  try {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('momo:content-changed', { detail: { type: 'word-overlay-batch', count: words.length } }))
+    }
+  } catch {
+    /* ignore */
+  }
+  return { source, revision: 0 }
+}
+
 export interface ContentEntityRow { key: string; kind: 'deck' | 'word' | 'word-overlay' | 'pack' | 'pack-item' | 'content-reject' | 'meta'; json: string; updatedAt?: number; deleted?: boolean }
 export interface SaveContentEntitiesResult { ok: boolean; written: number; revision: number; error?: string }
 

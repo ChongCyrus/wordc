@@ -11,7 +11,7 @@
  * 带语境判断的结论（同一词在通用语料高频，在考研真题可能几乎不出现）。
  */
 import { getDb } from './db'
-import { saveWordOverlay } from './content-write-source'
+import { saveWordOverlay, saveWordOverlaysBatch } from './content-write-source'
 import type { Word } from '../core/types'
 
 async function getWordOrThrow(wordId: string): Promise<Word> {
@@ -203,7 +203,7 @@ export function parseExamFreqPack(
  */
 export async function importExamFreqPack(
   pack: ExamFreqPack,
-  opts: { deckId?: string; overwriteManual?: boolean } = {},
+  opts: { deckId?: string; overwriteManual?: boolean; onProgress?: (p: { done: number; total: number }) => void } = {},
 ): Promise<ExamFreqImportReport> {
   const report: ExamFreqImportReport = {
     ok: false,
@@ -226,6 +226,17 @@ export async function importExamFreqPack(
     const words = await db.words.where('deckId').equals(deckId).toArray()
     const byLower = new Map(words.map((w) => [w.headwordLower, w]))
 
+    /*
+     * 2026-12-12 性能修复（用户反馈「导入太慢」）：
+     *
+     * 原实现逐词 setExamFrequency → 每个词一次读库 + 一次写库（含 SQLite 桥往返）。
+     * 2542 词 ≈ 5000 次往返，手机上要几十秒且中途看不到进度。
+     *
+     * 现在：先算出所有要改的 Word（内存中一次 bulkGet 已完成），
+     * 再**分批批量写**（每批 200 个），往返次数从 5000+ 降到约 13 次。
+     */
+    const now = Date.now()
+    const toWrite: Word[] = []
     for (const item of pack.items) {
       const word = byLower.get(item.headword.toLowerCase())
       if (!word) {
@@ -236,20 +247,39 @@ export async function importExamFreqPack(
         report.skippedInvalid += 1
         continue
       }
-      try {
-        const r = await setExamFrequency(word.id, {
-          score: item.examFrequencyScore,
-          lowFreq: item.examLowFreq ?? item.examFrequencyScore <= 3,
-          source: 'import',
-        })
-        if (r.written) report.applied += 1
-        else report.skippedInvalid += 1
-      } catch (error) {
-        report.failed.push({
-          headword: item.headword,
-          error: error instanceof Error ? error.message : String(error),
-        })
+      const score = item.examFrequencyScore
+      if (!Number.isInteger(score) || score < 1 || score > 10) {
+        report.skippedInvalid += 1
+        continue
       }
+      toWrite.push({
+        ...word,
+        examFrequencyScore: score,
+        examLowFreq: typeof item.examLowFreq === 'boolean' ? item.examLowFreq : score <= 3,
+        examFreqCheckedAt: now,
+        examFreqSource: 'import',
+      })
+    }
+
+    /*
+     * 原生 contentWrite 单次上限 2000 条（SqliteDao.CONTENT_MAX_ROWS）；
+     * 取 500 兼顾内存与往返次数：2542 词只需 6 次原生调用。
+     */
+    const BATCH = 500
+    for (let i = 0; i < toWrite.length; i += BATCH) {
+      const slice = toWrite.slice(i, i + BATCH)
+      try {
+        await saveWordOverlaysBatch(slice)
+        report.applied += slice.length
+      } catch (error) {
+        for (const w of slice) {
+          report.failed.push({
+            headword: w.headword,
+            error: error instanceof Error ? error.message : String(error),
+          })
+        }
+      }
+      opts.onProgress?.({ done: Math.min(i + BATCH, toWrite.length), total: toWrite.length })
     }
     report.ok = report.failed.length === 0
     return report

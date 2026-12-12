@@ -322,7 +322,7 @@ export function AnnotationStage({
         </div>
       ) : null}
 
-      {onAiMarkRare || onAiMarkNc || onRunPipeline || onOpenSenseMnemonicPanel ? (
+      {onAiMarkRare || onAiMarkNc || onRunPipeline || onOpenSenseMnemonicPanel || onAiMarkExamFreq || onSetExamFreq ? (
         <div className="annotation-ai-rare">
           {onRunPipeline ? (
             <button
