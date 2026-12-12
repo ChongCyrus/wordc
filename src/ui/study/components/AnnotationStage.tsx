@@ -26,6 +26,19 @@ export interface AnnotationStageProps {
   /** task-197：不常考含义 */
   rareMeaningIds?: string[]
   onToggleRareMeaning?: (meaningId: string) => void
+  /**
+   * 2026-12-12：考研频次（单词本身）。
+   * 显示当前判定，并支持手动调整 / 撤销 / AI 判定。
+   */
+  examFreq?: { score?: number; lowFreq?: boolean; source?: 'ai' | 'manual' | 'import' }
+  /** 手动设置频次（score 1–10；lowFreq 由 score 推导） */
+  onSetExamFreq?: (score: number) => void
+  /** 撤销频次判定（回到未判定） */
+  onClearExamFreq?: () => void
+  /** AI 判定该词频次 */
+  onAiMarkExamFreq?: () => void
+  /** AI 判定中 */
+  examFreqBusy?: boolean
   /** A：当前词 AI 标记不常考 */
   onAiMarkRare?: () => void
   /**
@@ -158,6 +171,11 @@ export function AnnotationStage({
   rareMeaningIds = [],
   onToggleRareMeaning,
   onAiMarkRare,
+  examFreq,
+  onSetExamFreq,
+  onClearExamFreq,
+  onAiMarkExamFreq,
+  examFreqBusy = false,
   onAiMarkNc,
   ncUnavailableReason,
   ncMarkBusy = false,
@@ -322,6 +340,50 @@ export function AnnotationStage({
             <button type="button" className="mm-btn mm-btn--sm" onClick={onAiMarkRare}>
               AI 标记不常考
             </button>
+          ) : null}
+          {onAiMarkExamFreq || onSetExamFreq ? (
+            <span className="annotation-exam-freq">
+              <span className="annotation-exam-freq__label">
+                考研频次：
+                {typeof examFreq?.score === 'number'
+                  ? `${examFreq.score}/10${examFreq.lowFreq ? '（低频）' : ''}${
+                      examFreq.source === 'manual' ? '·手工' : examFreq.source === 'import' ? '·导入' : ''
+                    }`
+                  : '未判定'}
+              </span>
+              {onAiMarkExamFreq ? (
+                <button
+                  type="button"
+                  className="mm-btn mm-btn--sm"
+                  disabled={examFreqBusy}
+                  onClick={onAiMarkExamFreq}
+                >
+                  {examFreqBusy ? '判定中…' : 'AI 判定频次'}
+                </button>
+              ) : null}
+              {onSetExamFreq ? (
+                <select
+                  className="mm-input"
+                  value={typeof examFreq?.score === 'number' ? examFreq.score : ''}
+                  onChange={(e) => {
+                    const v = Number(e.target.value)
+                    if (Number.isInteger(v) && v >= 1 && v <= 10) onSetExamFreq(v)
+                  }}
+                >
+                  <option value="">手动设置…</option>
+                  {Array.from({ length: 10 }, (_, i) => 10 - i).map((n) => (
+                    <option key={n} value={n}>
+                      {n}（{n <= 3 ? '低频' : '正常'}）
+                    </option>
+                  ))}
+                </select>
+              ) : null}
+              {onClearExamFreq && typeof examFreq?.score === 'number' ? (
+                <button type="button" className="mm-btn mm-btn--sm" onClick={onClearExamFreq}>
+                  撤销
+                </button>
+              ) : null}
+            </span>
           ) : null}
           {onAiMarkNc ? (
             <button

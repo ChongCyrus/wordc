@@ -1443,6 +1443,13 @@ export interface PickNewWordsOptions {
   seed?: number
   /** 额外排除（如今日 plan 已有词） */
   excludeIds?: readonly string[]
+  /** 2026-12-12：排除考研低频词（未判定的不排除） */
+  excludeLowFreq?: boolean
+  /** 2026-12-12：只取该高频程度区间（1–10；未判定的不满足） */
+  minScore?: number
+  maxScore?: number
+  /** 2026-12-12：选完后按高频程度降序（稳定：同分保持原顺序） */
+  sortByExamFrequency?: boolean
 }
 
 export interface AppendNewWordsOptions {
@@ -1452,6 +1459,19 @@ export interface AppendNewWordsOptions {
   seed?: number
   /** 0.3.91：允许今天已学/已在计划的词再次追加（同日重复复习） */
   allowRepeat?: boolean
+  /**
+   * 2026-12-12 用户需求：加词时可按考研频次过滤。
+   * - excludeLowFreq=true：排除判定为「考研低频」的词
+   * - minScore/maxScore：只取该高频程度区间（1–10）
+   * 注意：**未判定**（无 examFrequencyScore）的词：
+   *   - excludeLowFreq 时视为**不排除**（不能因为没数据就丢掉正常词）
+   *   - 指定 minScore/maxScore 时视为**不满足**（用户明确要按频次区间取）
+   */
+  excludeLowFreq?: boolean
+  minScore?: number
+  maxScore?: number
+  /** 2026-12-12：最终选词后是否按考研高频程度排序（高→低） */
+  sortByExamFrequency?: boolean
 }
 
 export interface AppendNewWordsResult {
@@ -1503,7 +1523,30 @@ export async function pickUnlearnedNewWords(opts: PickNewWordsOptions): Promise<
   if (count === 0) return []
   const db = getDb()
   const exclude = new Set(opts.excludeIds ?? [])
-  const candidateIds = (await unlearnedWordIdsInDeck(deckId)).filter((id) => !exclude.has(id))
+  let candidateIds = (await unlearnedWordIdsInDeck(deckId)).filter((id) => !exclude.has(id))
+  /*
+   * 2026-12-12：按考研频次过滤候选。
+   * 语义见 AppendNewWordsOptions 注释（未判定词的处理不同）。
+   */
+  if (opts.excludeLowFreq || opts.minScore != null || opts.maxScore != null) {
+    const rows = await db.words.bulkGet(candidateIds)
+    const byId = new Map(rows.filter(Boolean).map((w) => [w!.id, w!]))
+    candidateIds = candidateIds.filter((id) => {
+      const w = byId.get(id)
+      const score = w?.examFrequencyScore
+      if (opts.minScore != null || opts.maxScore != null) {
+        if (typeof score !== 'number') return false // 要求频次区间时，未判定不纳入
+        if (opts.minScore != null && score < opts.minScore) return false
+        if (opts.maxScore != null && score > opts.maxScore) return false
+        return true
+      }
+      if (opts.excludeLowFreq) {
+        if (typeof w?.examLowFreq !== 'boolean') return true // 未判定不排除
+        return w.examLowFreq !== true
+      }
+      return true
+    })
+  }
   let pickedIds: string[]
   if (opts.mode === 'order') {
     pickedIds = candidateIds.slice(0, count)
@@ -1518,7 +1561,28 @@ export async function pickUnlearnedNewWords(opts: PickNewWordsOptions): Promise<
   }
   const rows = await db.words.bulkGet(pickedIds)
   const byId = new Map(rows.filter((word): word is Word => Boolean(word)).map((word) => [word.id, word]))
-  return pickedIds.map((id) => byId.get(id)).filter((word): word is Word => Boolean(word))
+  const picked = pickedIds.map((id) => byId.get(id)).filter((word): word is Word => Boolean(word))
+  /*
+   * 2026-12-12 用户需求：加词后可按考研高频程度排序安排今日顺序。
+   * 用**稳定**排序：同分（含未判定）保持原有相对顺序，不引入随机性。
+   */
+  if (opts.sortByExamFrequency) {
+    return sortByExamFrequencyStable(picked)
+  }
+  return picked
+}
+
+/** 按考研高频程度降序稳定排序；未判定的排在最后，彼此保持原序 */
+export function sortByExamFrequencyStable(words: Word[]): Word[] {
+  return words
+    .map((word, index) => ({ word, index }))
+    .sort((a, b) => {
+      const sa = typeof a.word.examFrequencyScore === 'number' ? a.word.examFrequencyScore : -1
+      const sb = typeof b.word.examFrequencyScore === 'number' ? b.word.examFrequencyScore : -1
+      if (sa !== sb) return sb - sa
+      return a.index - b.index
+    })
+    .map((entry) => entry.word)
 }
 
 
@@ -1540,6 +1604,10 @@ export async function appendNewWordsToTodayPlan(
               mode: mode === 'order' ? 'order' : 'random',
               ...(opts.seed != null ? { seed: opts.seed } : {}),
               excludeIds: plan.wordIds,
+              ...(opts.excludeLowFreq != null ? { excludeLowFreq: opts.excludeLowFreq } : {}),
+              ...(opts.minScore != null ? { minScore: opts.minScore } : {}),
+              ...(opts.maxScore != null ? { maxScore: opts.maxScore } : {}),
+              ...(opts.sortByExamFrequency != null ? { sortByExamFrequency: opts.sortByExamFrequency } : {}),
             })
           ).map((word) => word.id)
     const requested = opts.wordIds?.length ?? opts.count ?? 20

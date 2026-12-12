@@ -48,6 +48,10 @@ export interface SessionWord {
   phonetic?: string // 已按设置挑选好的展示文本
   meanings: SessionWordMeaning[]
   phrases: Array<{ en: string; cn: string }>
+  /** 2026-12-12：考研频次判定（来自 Word；用于注释面展示与手动/AI 调整） */
+  examLowFreq?: boolean
+  examFrequencyScore?: number
+  examFreqSource?: 'ai' | 'manual' | 'import'
 }
 
 /**
@@ -103,6 +107,16 @@ export function normalizeSessionWord(word: SessionWordInput): SessionWord {
     ...(word.phonetic ? { phonetic: word.phonetic } : {}),
     meanings,
     phrases: (word.phrases ?? []).map((p) => ({ en: String(p.en ?? ''), cn: String(p.cn ?? '') })),
+    /* 2026-12-12：把考研频次带到 session，供注释面展示与调整 */
+    ...(typeof (word as { examLowFreq?: boolean }).examLowFreq === 'boolean'
+      ? { examLowFreq: (word as { examLowFreq?: boolean }).examLowFreq }
+      : {}),
+    ...(typeof (word as { examFrequencyScore?: number }).examFrequencyScore === 'number'
+      ? { examFrequencyScore: (word as { examFrequencyScore?: number }).examFrequencyScore }
+      : {}),
+    ...((word as { examFreqSource?: 'ai' | 'manual' | 'import' }).examFreqSource
+      ? { examFreqSource: (word as { examFreqSource?: 'ai' | 'manual' | 'import' }).examFreqSource }
+      : {}),
   }
 }
 

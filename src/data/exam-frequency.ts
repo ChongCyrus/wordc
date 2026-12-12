@@ -1,0 +1,259 @@
+/**
+ * 2026-12-12 用户需求：单词**本身**的考研频次判定。
+ *
+ * 与既有字段的区别（不要混用）：
+ *   - `word.frequency`（大纲词频，来自词表数据，商业词表没有）
+ *   - `word.examCount`（真题出现次数，来自词表数据）
+ *   - 本模块的 `examLowFreq` / `examFrequencyScore` 是**判定结论**：
+ *     由 AI、用户手工或导入数据包产生，可直接用于筛选 / 排序 / 每日加词。
+ *
+ * 为什么单独一套：词频原始数据并不覆盖所有词库，且「考研低频」是一个
+ * 带语境判断的结论（同一词在通用语料高频，在考研真题可能几乎不出现）。
+ */
+import { getDb } from './db'
+import { saveWordOverlay } from './content-write-source'
+import type { Word } from '../core/types'
+
+async function getWordOrThrow(wordId: string): Promise<Word> {
+  const word = await getDb().words.get(wordId)
+  if (!word) throw new Error(`单词不存在：${wordId}`)
+  return word
+}
+
+export type ExamFreqSource = 'ai' | 'manual' | 'import'
+
+export interface ExamFreqPatch {
+  /** 是否考研低频；null = 清除判定（回到未判定） */
+  lowFreq?: boolean | null
+  /** 高频程度 1–10；null = 清除 */
+  score?: number | null
+  source: ExamFreqSource
+  /** 手工值保护：true 时不覆盖已有 manual 值（AI 调用默认 true） */
+  skipIfManual?: boolean
+}
+
+export interface ExamFreqResult {
+  ok: boolean
+  /** 是否真的写入（被 manual 保护或值非法时可能未写） */
+  written: boolean
+  lowFreq?: boolean
+  score?: number
+  /** 未写入的原因 */
+  reason?: 'manual-protected' | 'invalid-score' | 'unchanged'
+}
+
+function normalizeScore(input: unknown): number | null | undefined {
+  if (input === null) return null
+  if (typeof input !== 'number' || !Number.isFinite(input)) return undefined
+  const rounded = Math.round(input)
+  if (rounded < 1 || rounded > 10) return undefined
+  return rounded
+}
+
+/**
+ * 写入频次判定。
+ * - `lowFreq` 与 `score` 可单独设置；未传的字段保持原值
+ * - 传 `null` 表示清除该字段（回到未判定）
+ * - `skipIfManual` 为 true 且现有来源是 manual 时直接跳过（AI 不覆盖用户手工值）
+ */
+export async function setExamFrequency(wordId: string, patch: ExamFreqPatch): Promise<ExamFreqResult> {
+  const word = await getWordOrThrow(wordId)
+
+  if (patch.skipIfManual && word.examFreqSource === 'manual' && patch.source !== 'manual') {
+    return { ok: true, written: false, reason: 'manual-protected' }
+  }
+
+  let score: number | null | undefined
+  if (patch.score !== undefined) {
+    score = normalizeScore(patch.score)
+    if (score === undefined) return { ok: false, written: false, reason: 'invalid-score' }
+  }
+
+  // 两个字段都清空 → 整个判定撤销，回到「未判定」
+  const nextScore = score !== undefined ? score : word.examFrequencyScore ?? null
+  const nextLow = patch.lowFreq !== undefined ? patch.lowFreq : word.examLowFreq ?? null
+
+  if (nextScore === null && nextLow === null) {
+    delete word.examFrequencyScore
+    delete word.examLowFreq
+    delete word.examFreqCheckedAt
+    delete word.examFreqSource
+  } else {
+    if (nextScore !== null) word.examFrequencyScore = nextScore
+    else delete word.examFrequencyScore
+    /*
+     * lowFreq 与 score 必须自洽：score<=3 → lowFreq=true。
+     * 若调用方只给 score，lowFreq 自动推导；若只给 lowFreq，score 保持不变。
+     */
+    const low = patch.lowFreq !== undefined ? patch.lowFreq : nextScore !== null ? nextScore <= 3 : nextLow === true
+    word.examLowFreq = Boolean(low)
+    word.examFreqCheckedAt = Date.now()
+    word.examFreqSource = patch.source
+  }
+
+  await saveWordOverlay(word)
+  return {
+    ok: true,
+    written: true,
+    ...(word.examLowFreq !== undefined ? { lowFreq: word.examLowFreq } : {}),
+    ...(word.examFrequencyScore !== undefined ? { score: word.examFrequencyScore } : {}),
+  }
+}
+
+/** 批量写入（导入数据包用）；返回统计 */
+export async function setExamFrequencyBatch(
+  items: Array<{ wordId: string; lowFreq?: boolean; score?: number }>,
+  source: ExamFreqSource = 'import',
+): Promise<{ written: number; failed: Array<{ wordId: string; error: string }> }> {
+  let written = 0
+  const failed: Array<{ wordId: string; error: string }> = []
+  for (const item of items) {
+    try {
+      const r = await setExamFrequency(item.wordId, {
+        lowFreq: item.lowFreq,
+        score: item.score,
+        source,
+      })
+      if (r.written) written += 1
+      else if (r.reason) failed.push({ wordId: item.wordId, error: r.reason })
+    } catch (error) {
+      failed.push({ wordId: item.wordId, error: error instanceof Error ? error.message : String(error) })
+    }
+  }
+  return { written, failed }
+}
+
+// ============ 数据包导入（2026-12-12） ============
+
+export const EXAM_FREQ_PACK_FORMAT = 'momo-exam-freq'
+export const EXAM_FREQ_PACK_VERSION = 1
+
+export interface ExamFreqPackItem {
+  headword: string
+  examFrequencyScore: number
+  examLowFreq?: boolean
+}
+
+export interface ExamFreqPack {
+  format: string
+  formatVersion: number
+  kind?: string
+  createdAt?: number
+  meta?: Record<string, unknown>
+  items: ExamFreqPackItem[]
+}
+
+export interface ExamFreqImportReport {
+  ok: boolean
+  total: number
+  applied: number
+  skippedUnknown: number
+  skippedInvalid: number
+  failed: Array<{ headword: string; error: string }>
+  deckId?: string
+  error?: string
+}
+
+export function parseExamFreqPack(
+  text: string,
+): { ok: true; pack: ExamFreqPack } | { ok: false; error: string } {
+  let raw: unknown
+  try {
+    raw = JSON.parse(text)
+  } catch {
+    return { ok: false, error: '不是合法 JSON' }
+  }
+  const obj = raw as Partial<ExamFreqPack> | null
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return { ok: false, error: '包内容必须是 JSON 对象' }
+  if (obj.format !== EXAM_FREQ_PACK_FORMAT) {
+    return { ok: false, error: `不是考研频次包（format 应为 ${EXAM_FREQ_PACK_FORMAT}）` }
+  }
+  if (!Array.isArray(obj.items)) return { ok: false, error: '缺少 items 数组' }
+  const items: ExamFreqPackItem[] = []
+  for (const [i, item] of obj.items.entries()) {
+    const row = item as { headword?: unknown; examFrequencyScore?: unknown; examLowFreq?: unknown } | null
+    const headword = typeof row?.headword === 'string' ? row.headword.trim() : ''
+    if (!headword) return { ok: false, error: `第 ${i + 1} 条缺少 headword` }
+    const score = typeof row?.examFrequencyScore === 'number' ? Math.round(row.examFrequencyScore) : NaN
+    if (!Number.isFinite(score) || score < 1 || score > 10) {
+      return { ok: false, error: `第 ${i + 1} 条（${headword}）examFrequencyScore 必须是 1–10` }
+    }
+    items.push({
+      headword,
+      examFrequencyScore: score,
+      examLowFreq: typeof row?.examLowFreq === 'boolean' ? row.examLowFreq : score <= 3,
+    })
+  }
+  return {
+    ok: true,
+    pack: {
+      format: obj.format!,
+      formatVersion: Number(obj.formatVersion ?? EXAM_FREQ_PACK_VERSION),
+      ...(obj.kind ? { kind: obj.kind } : {}),
+      ...(obj.createdAt != null ? { createdAt: Number(obj.createdAt) } : {}),
+      ...(obj.meta ? { meta: obj.meta as Record<string, unknown> } : {}),
+      items,
+    },
+  }
+}
+
+/**
+ * 导入考研频次包（按词形在当前词库匹配）。
+ * 不覆盖 `manual` 来源的判定（用户手工值优先）。
+ */
+export async function importExamFreqPack(
+  pack: ExamFreqPack,
+  opts: { deckId?: string; overwriteManual?: boolean } = {},
+): Promise<ExamFreqImportReport> {
+  const report: ExamFreqImportReport = {
+    ok: false,
+    total: pack.items.length,
+    applied: 0,
+    skippedUnknown: 0,
+    skippedInvalid: 0,
+    failed: [],
+  }
+  try {
+    const db = getDb()
+    let deckId = opts.deckId
+    if (!deckId) {
+      const { getSettings } = await import('./settings.repo')
+      deckId = (await getSettings())['data.selectedDeckId'] || undefined
+    }
+    if (!deckId) return { ...report, error: '没有指定词库，也没有当前词库' }
+    report.deckId = deckId
+
+    const words = await db.words.where('deckId').equals(deckId).toArray()
+    const byLower = new Map(words.map((w) => [w.headwordLower, w]))
+
+    for (const item of pack.items) {
+      const word = byLower.get(item.headword.toLowerCase())
+      if (!word) {
+        report.skippedUnknown += 1
+        continue
+      }
+      if (word.examFreqSource === 'manual' && !opts.overwriteManual) {
+        report.skippedInvalid += 1
+        continue
+      }
+      try {
+        const r = await setExamFrequency(word.id, {
+          score: item.examFrequencyScore,
+          lowFreq: item.examLowFreq ?? item.examFrequencyScore <= 3,
+          source: 'import',
+        })
+        if (r.written) report.applied += 1
+        else report.skippedInvalid += 1
+      } catch (error) {
+        report.failed.push({
+          headword: item.headword,
+          error: error instanceof Error ? error.message : String(error),
+        })
+      }
+    }
+    report.ok = report.failed.length === 0
+    return report
+  } catch (error) {
+    return { ...report, error: error instanceof Error ? error.message : String(error) }
+  }
+}

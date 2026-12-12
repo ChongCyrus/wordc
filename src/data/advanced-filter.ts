@@ -12,6 +12,8 @@ export type FilterField =
   | 'selected'
   | 'rare'
   | 'rareStatus'
+  | 'examLowFreq'
+  | 'examFrequencyScore'
   | 'etymology'
   | 'hasExamples'
   | 'hasPhrases'
@@ -74,6 +76,10 @@ export interface AdvancedFilterItem {
    * 只看标记数据本身，不依赖 checkedAt；UI 的「已标记/未标记」用它判定。
    */
   hasAnyRareMark: boolean
+  /** 2026-12-12：是否考研低频词；null = 未判定 */
+  examLowFreq: boolean | null
+  /** 2026-12-12：高频程度 1–10；null = 未判定 */
+  examFrequencyScore: number | null
   etymologyStatus: 'unchecked' | 'none' | 'ai' | 'manual'
   meaningFamiliarity: number | null
   coreSenseFamiliarity: number | null
@@ -130,6 +136,15 @@ function matchCondition(item: AdvancedFilterItem, condition: FilterCondition, ct
         return item.hasAnyRareMark ? 'marked' : 'unmarked'
       case 'rareStatus':
         return item.rareStatus
+      /*
+       * 2026-12-12：考研频次。
+       * 未判定（null）**不当作高频**——否则会把没跑过判定的词误混进「非低频」结果。
+       * 这里返回 'unknown'，与 'true'/'false' 都能区分开。
+       */
+      case 'examLowFreq':
+        return item.examLowFreq === null ? 'unknown' : item.examLowFreq ? 'low' : 'normal'
+      case 'examFrequencyScore':
+        return item.examFrequencyScore === null ? 'unknown' : item.examFrequencyScore
       case 'etymology':
         return item.etymologyStatus
       case 'hasExamples':
@@ -235,6 +250,9 @@ export async function queryAdvancedFilter(input: AdvancedFilterQuery): Promise<A
       learned: state != null && state.phase !== 'new',
       today: todayIds.has(word.id),
       rareStatus: status,
+      examLowFreq: typeof word.examLowFreq === 'boolean' ? word.examLowFreq : null,
+      examFrequencyScore:
+        typeof word.examFrequencyScore === 'number' ? word.examFrequencyScore : null,
       hasAnyRareMark:
         (Array.isArray(word.rareMeaningIds) && word.rareMeaningIds.length > 0) ||
         (Array.isArray(word.rareCoreSenses) && word.rareCoreSenses.length > 0),

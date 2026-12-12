@@ -38,6 +38,8 @@ const FIELD_LABEL: Record<FilterField, string> = {
   due: '到期时间',
   headword: '英文/中文',
   rareStatus: '不常考状态（多选）',
+  examLowFreq: '考研低频词',
+  examFrequencyScore: '考研高频程度（1-10）',
   hasExamples: '已有例句',
   hasPhrases: '已有词组',
   hasMnemonics: '已有助记',
@@ -66,6 +68,8 @@ const FIELD_OPS: Record<FilterField, FilterOperator[]> = {
   due: ['gte', 'lte'],
   headword: ['contains'],
   rareStatus: ['in', 'eq'],
+  examLowFreq: ['in', 'eq'],
+  examFrequencyScore: ['gte', 'lte', 'between', 'eq'],
   hasExamples: ['eq'],
   hasPhrases: ['eq'],
   hasMnemonics: ['eq'],
@@ -78,6 +82,15 @@ const EMPTY_CONDITION: FilterCondition = { field: 'learned', op: 'eq', value: tr
 const EMPTY_GROUP: FilterGroup = { match: 'or', conditions: [EMPTY_CONDITION] }
 const EMPTY_FILTER: AdvancedFilter = { match: 'and', groups: [EMPTY_GROUP] }
 const MULTI_VALUE_OPTIONS: Partial<Record<FilterField, Array<{ value: string; label: string }>>> = {
+  /*
+   * 2026-12-12：考研低频词筛选。
+   * 'unknown' = 尚未判定（没跑过 AI/没导入数据），单独列出，避免被误当成「非低频」。
+   */
+  examLowFreq: [
+    { value: 'low', label: '是低频词' },
+    { value: 'normal', label: '非低频词' },
+    { value: 'unknown', label: '未判定' },
+  ],
   /*
    * 2026-12-09 用户要求：去掉「未检查」这一实现细节：
    *   - 已标记 = 有任含义/本义被标为不常考

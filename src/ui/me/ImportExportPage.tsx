@@ -5,6 +5,8 @@ import {
   exportMigrationText,
   importMigration,
   parseRareMarksPack,
+  parseExamFreqPack,
+  importExamFreqPack,
   importRareMarksPack,
   createFactsPreBackup,
   FULL_BACKUP_MAX_BYTES,
@@ -144,6 +146,41 @@ export default function ImportExportPage() {
    * 2026-12-09：导入「不常考标记包」（离线生成好的结果，避免在 App 内联网跑）。
    * 按 headword 在**当前词库**内匹配，合并写入并记录检查时间。
    */
+  /**
+   * 2026-12-12：导入「考研频次包」（单词本身是否低频 + 高频程度 1–10）。
+   * 不覆盖用户手工判定。
+   */
+  const importExamFreq = async () => {
+    try {
+      const file = await pickTextFile('.json,.json.gz,.gz,application/json,application/gzip')
+      if (!file) return
+      const text = await readJsonFileMaybeGzip(file)
+      const parsed = parseExamFreqPack(text)
+      if (!parsed.ok) {
+        toast.error(parsed.error)
+        return
+      }
+      setBusy('导入频次中…')
+      const report = await importExamFreqPack(parsed.pack)
+      if (report.error) {
+        toast.error(`导入失败：${report.error}`)
+        return
+      }
+      const parts = [
+        `已应用 ${report.applied} 个词`,
+        report.skippedUnknown > 0 ? `词库无此词 ${report.skippedUnknown}` : '',
+        report.skippedInvalid > 0 ? `跳过 ${report.skippedInvalid}（手工判定优先/无效）` : '',
+        report.failed.length > 0 ? `失败 ${report.failed.length}` : '',
+      ].filter(Boolean)
+      if (report.failed.length > 0) toast.error(parts.join(' · '))
+      else toast.success(parts.join(' · '))
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '导入频次失败')
+    } finally {
+      setBusy(null)
+    }
+  }
+
   const importRareMarks = async (mode: 'merge' | 'replace' = 'merge') => {
     try {
       const file = await pickTextFile('.json,.json.gz,.gz,application/json,application/gzip')
@@ -462,6 +499,14 @@ export default function ImportExportPage() {
           disabled={busy !== null && !busy.startsWith('合并导入')}
           chevron
           onClick={() => void importRareMarks()}
+        />
+        <SettingRow
+          label="导入考研频次包"
+          hint="单词本身的「是否考研低频 + 高频程度 1-10」；按词形在当前词库匹配，不覆盖手工判定"
+          value={busy === '导入频次中…' ? '导入中…' : undefined}
+          disabled={busy !== null}
+          chevron
+          onClick={() => void importExamFreq()}
         />
         <SettingRow label="导入并替换（含复习日志）" hint="完整替换本机学习状态/复习日志；会先自动备份；用于回滚旧备份" value={busy === '替换导入中…' ? '替换导入中…' : undefined} disabled={busy !== null} chevron onClick={() => void importProgressReplace()} />
       </div>

@@ -92,6 +92,36 @@ export function AddTodayWordsDialog({ open, onClose }: { open: boolean; onClose:
   const toggle = (id: string) =>
     setSelected((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]))
 
+  /*
+   * 2026-12-12 用户需求：加词时可选择「是否包含考研低频词」「高频程度范围」，
+   * 以及选好后「是否按考频排序」安排今日学习顺序。
+   */
+  const [excludeLowFreq, setExcludeLowFreq] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('mm.addWords.excludeLowFreq') === '1'
+    } catch {
+      return false
+    }
+  })
+  const [freqRange, setFreqRange] = useState<[number, number]>(() => {
+    try {
+      const raw = localStorage.getItem('mm.addWords.freqRange')
+      if (raw) {
+        const parsed = JSON.parse(raw) as [number, number]
+        if (Array.isArray(parsed) && parsed.length === 2) return parsed
+      }
+    } catch {
+      /* ignore */
+    }
+    return [1, 10]
+  })
+  const [sortByFreq, setSortByFreq] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('mm.addWords.sortByFreq') === '1'
+    } catch {
+      return false
+    }
+  })
   const doAppend = async (action: PendingAction) => {
     setBusy(true)
     try {
@@ -106,9 +136,19 @@ export function AddTodayWordsDialog({ open, onClose }: { open: boolean; onClose:
       }
       let result
       if (mode === 'manual') {
-        result = await appendNewWordsToTodayPlan({ wordIds: selected, mode: 'manual' })
+        result = await appendNewWordsToTodayPlan({
+          wordIds: selected,
+          mode: 'manual',
+          sortByExamFrequency: sortByFreq,
+        })
       } else {
-        result = await appendNewWordsToTodayPlan({ mode, count: parsedCount() })
+        result = await appendNewWordsToTodayPlan({
+          mode,
+          count: parsedCount(),
+          ...(excludeLowFreq ? { excludeLowFreq: true } : {}),
+          ...(freqRange[0] > 1 || freqRange[1] < 10 ? { minScore: freqRange[0], maxScore: freqRange[1] } : {}),
+          sortByExamFrequency: sortByFreq,
+        })
       }
       const message = `已追加 ${result.added} 个新词到今日计划${
         result.plan.index >= result.plan.wordIds.length ? '，可继续学习' : ''
@@ -200,6 +240,83 @@ export function AddTodayWordsDialog({ open, onClose }: { open: boolean; onClose:
               {label}
             </button>
           ))}
+        </div>
+        {/* 2026-12-12：考研频次条件 + 按考频排序（手动模式选词在下方工具栏之后仍生效于排序） */}
+        <div className="add-words-freq">
+          <label className="mm-check-row">
+            <input
+              type="checkbox"
+              checked={excludeLowFreq}
+              onChange={(e) => {
+                const next = e.target.checked
+                setExcludeLowFreq(next)
+                try {
+                  localStorage.setItem('mm.addWords.excludeLowFreq', next ? '1' : '0')
+                } catch {
+                  /* ignore */
+                }
+              }}
+            />
+            <span>不包含考研低频词</span>
+          </label>
+          <div className="mm-field-row">
+            <span className="mm-field-label">考研高频程度</span>
+            <select
+              className="mm-input"
+              value={freqRange[0]}
+              onChange={(e) => {
+                const next: [number, number] = [Number(e.target.value), freqRange[1]]
+                setFreqRange(next)
+                try {
+                  localStorage.setItem('mm.addWords.freqRange', JSON.stringify(next))
+                } catch {
+                  /* ignore */
+                }
+              }}
+            >
+              {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => (
+                <option key={n} value={n}>
+                  ≥ {n}
+                </option>
+              ))}
+            </select>
+            <span className="mm-field-label">–</span>
+            <select
+              className="mm-input"
+              value={freqRange[1]}
+              onChange={(e) => {
+                const next: [number, number] = [freqRange[0], Number(e.target.value)]
+                setFreqRange(next)
+                try {
+                  localStorage.setItem('mm.addWords.freqRange', JSON.stringify(next))
+                } catch {
+                  /* ignore */
+                }
+              }}
+            >
+              {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => (
+                <option key={n} value={n}>
+                  ≤ {n}
+                </option>
+              ))}
+            </select>
+          </div>
+          <label className="mm-check-row">
+            <input
+              type="checkbox"
+              checked={sortByFreq}
+              onChange={(e) => {
+                const next = e.target.checked
+                setSortByFreq(next)
+                try {
+                  localStorage.setItem('mm.addWords.sortByFreq', next ? '1' : '0')
+                } catch {
+                  /* ignore */
+                }
+              }}
+            />
+            <span>按考研考频排序今日学习顺序（高→低）</span>
+          </label>
         </div>
         {mode === 'manual' ? (
           <>

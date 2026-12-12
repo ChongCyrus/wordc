@@ -212,6 +212,19 @@ export interface Word {
   rareMeaningIds?: string[]
   /** 0.3.65：本义助记（coreSenses 每条一条；manual 默认不被 AI 覆盖） */
   senseMnemonics?: SenseMnemonic[]
+  /**
+   * 2026-12-12 用户需求：单词**本身**在考研语境下的频次判定。
+   * 与既有 `frequency`（大纲词频）/`examCount`（真题次数）不同：
+   * 这里的结论可直接用于筛选、排序与每日加词。
+   */
+  /** 是否考研低频词（几乎不考）；undefined = 未判定 */
+  examLowFreq?: boolean
+  /** 高频程度 1–10（10 最高频）；undefined = 未判定 */
+  examFrequencyScore?: number
+  /** 频次判定时间（区分「未判定」与「已判定」） */
+  examFreqCheckedAt?: number
+  /** 频次来源：AI / 用户手工 / 数据包导入。手工值不被 AI 覆盖 */
+  examFreqSource?: 'ai' | 'manual' | 'import'
   /** 0.3.69：AI 标记的「考研不考/不正式/不常用」本义（带 label 快照，处理本义变化） */
   rareCoreSenses?: RareCoreSense[]
   /** 0.3.97：批量不常考 AI 最近处理时间（含 0 条结果；增量 unchecked 依据） */

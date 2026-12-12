@@ -89,6 +89,11 @@ export const WORD_OVERLAY_FIELDS = [
   'ncMeaningIds', 'rootMnemonic', 'rareMeaningIds', 'senseMnemonics', 'rareCoreSenses',
   'rareMarkCheckedAt', 'rareMarkVersion', 'coreSenseExamples', 'coreSensePhrases',
   'coreSenseOverview', 'rootEtymology', 'rootEtymologyCheckedAt', 'rootEtymologyVersion',
+  /*
+   * 2026-12-12：考研频次判定（单词本身）。
+   * 必须进 overlay 白名单，否则 SQLite 模式下写入会丢——content_kv 才是事实源。
+   */
+  'examLowFreq', 'examFrequencyScore', 'examFreqCheckedAt', 'examFreqSource',
 ] as const
 
 export function wordOverlayOf(word: Record<string, unknown>): Record<string, unknown> {

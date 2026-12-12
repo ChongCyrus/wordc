@@ -91,6 +91,8 @@ import {
   getRootMnemonic,
   listSenseMnemonicViews,
   generateRareMeanings,
+  generateExamFrequency,
+  setExamFrequency,
   generateRootMnemonic,
   saveRootMnemonic,
   setRareMeaningIds as saveRareMeaningIds,
@@ -404,6 +406,8 @@ export default function StudyPage() {
   >([])
   const [rareCorePreviewSelected, setRareCorePreviewSelected] = useState<number[]>([])
   const [rareAiBusy, setRareAiBusy] = useState(false)
+  /** 2026-12-12：AI 判定考研频次进行中 */
+  const [examFreqBusy, setExamFreqBusy] = useState(false)
   const [rareAiError, setRareAiError] = useState<string | null>(null)
   const [coreSenseOverview, setCoreSenseOverview] = useState<string | null>(null)
   const [senseMnemonics, setSenseMnemonics] = useState<
@@ -1528,6 +1532,65 @@ export default function StudyPage() {
             onRunPipeline={() => void runPipeline()}
             pipelineBusy={pipelineBusy}
             pipelineSteps={pipelineSteps}
+            /*
+             * 2026-12-12 用户需求：注释面支持查看/手动设置/AI 判定「单词本身」的考研频次。
+             */
+            examFreq={{
+              ...(typeof session.word.examFrequencyScore === 'number'
+                ? { score: session.word.examFrequencyScore }
+                : {}),
+              ...(typeof session.word.examLowFreq === 'boolean' ? { lowFreq: session.word.examLowFreq } : {}),
+              ...(session.word.examFreqSource ? { source: session.word.examFreqSource } : {}),
+            }}
+            examFreqBusy={examFreqBusy}
+            onSetExamFreq={(score) => {
+              void (async () => {
+                await setExamFrequency(session.word.wordId, { score, source: 'manual' })
+                await actions.reloadCurrentWord()
+              })()
+            }}
+            onClearExamFreq={() => {
+              void (async () => {
+                await setExamFrequency(session.word.wordId, { score: null, lowFreq: null, source: 'manual' })
+                await actions.reloadCurrentWord()
+              })()
+            }}
+            onAiMarkExamFreq={() => {
+              void (async () => {
+                setExamFreqBusy(true)
+                try {
+                  const config = await loadAiConfig()
+                  if (!config.apiKey) throw Object.assign(new Error('未配置 AI Key'), { code: 'AI_NO_KEY' })
+                  const r = await generateExamFrequency(
+                    {
+                      word: session.word.headword,
+                      meanings: session.word.meanings.map((m) => m.cn),
+                    },
+                    config,
+                  )
+                  /*
+                   * AI 不覆盖用户手工判定：skipIfManual 由数据层保证；
+                   * 这里再按来源提示一下，避免用户以为没生效。
+                   */
+                  const written = await setExamFrequency(session.word.wordId, {
+                    score: r.score,
+                    lowFreq: r.lowFreq,
+                    source: 'ai',
+                    skipIfManual: true,
+                  })
+                  await actions.reloadCurrentWord()
+                  showToast(
+                    written.written
+                      ? `考研频次：${r.score}/10${r.lowFreq ? '（低频）' : ''}`
+                      : '该词已有手工判定，AI 结果未覆盖',
+                  )
+                } catch (error) {
+                  showToast(aiErrorMessage((error as { code?: string })?.code, 'AI 判定频次失败'))
+                } finally {
+                  setExamFreqBusy(false)
+                }
+              })()
+            }}
             onAiMarkRare={() => {
               if (!session) return
               void (async () => {

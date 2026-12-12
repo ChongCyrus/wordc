@@ -741,6 +741,14 @@ export type {
   RootMnemonicPromptSource } from './ai/prompts'
 export { generateRareMeanings, generateRareMeaningsBatch, validateRareMeaningsDraft } from './ai/rare-meanings'
 export {
+  generateExamFrequency,
+  buildExamFreqSystemPrompt,
+  buildExamFreqUserPrompt,
+  PROMPT_VERSION_EXAM_FREQ,
+  type ExamFreqAiResult,
+} from './ai/exam-freq-ai'
+export { sortByExamFrequencyStable } from './plans.repo'
+export {
   generateMultiObject,
   parseMultiObjectResponse,
   buildMultiObjectSystemPrompt,
@@ -1269,6 +1277,16 @@ export {
   RARE_MARK_VERSION,
   RARE_BATCH_META_KEY,
 } from './rare-meanings'
+export {
+  setExamFrequency,
+  setExamFrequencyBatch,
+  parseExamFreqPack,
+  importExamFreqPack,
+  EXAM_FREQ_PACK_FORMAT,
+  type ExamFreqPack,
+  type ExamFreqImportReport,
+  type ExamFreqSource,
+} from './exam-frequency'
 export {
   importRareMarksPack,
   parseRareMarksPack,
