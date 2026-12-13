@@ -23,6 +23,11 @@ export interface UserMnemonicInput {
   type: UserMnemonic['type']
   text: string
   meaningId?: string
+  /**
+   * 2026-12-13：AI 重新生成时用「覆盖」语义——同一含义下只保留一条我的助记。
+   * 不传则保持原有「新增」行为（用户手动加多条是合理的）。
+   */
+  replaceForMeaning?: boolean
 }
 
 const USER_MNEMONIC_TYPE_SET = new Set<UserMnemonic['type']>(['联想', '谐音', '词根', '词源', '串记', '口诀', '其他'])
@@ -117,7 +122,14 @@ export async function upsertUserMnemonic(wordId: string, input: UserMnemonicInpu
   if (!USER_MNEMONIC_TYPE_SET.has(input.type)) throw new Error(`不支持的助记类型：${input.type}`)
   const meaningId = normalizeMeaningId(word, input.meaningId)
   const list = [...(word.userMnemonics ?? [])]
-  const index = input.id ? list.findIndex((item) => item.id === input.id) : -1
+  let index = input.id ? list.findIndex((item) => item.id === input.id) : -1
+  /*
+   * 2026-12-13 兜底：replaceForMeaning 时，若同含义下已有助记且调用方没给 id，
+   * 就复用那一条（覆盖），避免重复累加。
+   */
+  if (index < 0 && input.replaceForMeaning) {
+    index = list.findIndex((item) => (item.meaningId ?? undefined) === (meaningId ?? undefined))
+  }
   if (index >= 0) {
     list[index] = { ...list[index]!, type: input.type, text, ...(meaningId ? { meaningId } : {}) }
     if (!meaningId) delete (list[index] as UserMnemonic).meaningId

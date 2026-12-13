@@ -13,18 +13,62 @@ export function MineBadge() {
   return <span className="mine-badge">我的</span>
 }
 
-export function UserNoteLine({ note }: { note: UserNoteView }) {
+/*
+ * 2026-12-13 用户报障：
+ * 「无法对 AI 生成的助记进行管理（不能通过点击助记内容来进入页面进行编辑）」
+ * 根因：这两个行组件只渲染静态文本，没有绑定任何点击处理。
+ * 现在支持传入 onEdit，整行可点（含键盘可达性），样式复用 .is-editable。
+ */
+export function UserNoteLine({ note, onEdit }: { note: UserNoteView; onEdit?: () => void }) {
   return (
-    <div className="user-content-line">
+    <div
+      className={`user-content-line${onEdit ? ' is-editable' : ''}`}
+      {...(onEdit
+        ? {
+            role: 'button',
+            tabIndex: 0,
+            'aria-label': '编辑我的笔记',
+            onClick: onEdit,
+            onKeyDown: (event: React.KeyboardEvent<HTMLDivElement>) => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault()
+                onEdit()
+              }
+            },
+          }
+        : {})}
+    >
       <MineBadge />
       <span className="user-content-text">{note.text}</span>
     </div>
   )
 }
 
-export function UserMnemonicLine({ mnemonic }: { mnemonic: UserMnemonicView }) {
+export function UserMnemonicLine({
+  mnemonic,
+  onEdit,
+}: {
+  mnemonic: UserMnemonicView
+  onEdit?: () => void
+}) {
   return (
-    <div className="user-content-line">
+    <div
+      className={`user-content-line${onEdit ? ' is-editable' : ''}`}
+      {...(onEdit
+        ? {
+            role: 'button',
+            tabIndex: 0,
+            'aria-label': `编辑我的助记：${mnemonic.text}`,
+            onClick: onEdit,
+            onKeyDown: (event: React.KeyboardEvent<HTMLDivElement>) => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault()
+                onEdit()
+              }
+            },
+          }
+        : {})}
+    >
       <MineBadge />
       <span className="user-content-type">[{mnemonic.type}]</span>
       <span className="user-content-text">{mnemonic.text}</span>

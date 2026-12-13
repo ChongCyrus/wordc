@@ -434,6 +434,8 @@ export default function StudyPage() {
     aiMnemonic?: { meaningId?: string; type: string; text: string }
     initialText: string
     initialType: UserMnemonicType
+    /** 2026-12-13：本次是 AI 生成（保存时对该含义覆盖旧助记） */
+    fromAi?: boolean
   }>(null)
   const [speaking, setSpeaking] = useState(false)
   const [ratingLocked, setRatingLocked] = useState(false)
@@ -1763,12 +1765,21 @@ export default function StudyPage() {
                     showToast('AI 返回了词源式助记（已按你的要求拦截）；可重试或手动写一条')
                     return
                   }
+                  /*
+                   * 2026-12-13 用户报障「重复生成不会覆盖」：
+                   * 原来每次生成都不带 mnemonicId → upsert 走 push 分支 → 累加多条重复。
+                   * 现在先查该含义下已有的**我的助记**，有则带上 id 覆盖它（保留用户可能改过的 type）。
+                   */
+                  const existingForMeaning = await listUserMnemonics(session.word.wordId, target.meaningId).catch(() => [])
+                  const previous = existingForMeaning[0]
                   setUserEditor({
                     mode: 'mnemonic',
                     targetLabel: `c：${target.meaningCn}`,
                     meaningId: target.meaningId,
+                    ...(previous ? { mnemonicId: previous.id } : {}),
                     initialText: r.mnemonic,
-                    initialType: '谐音',
+                    initialType: (previous?.type as UserMnemonicType) ?? '谐音',
+                    fromAi: true,
                   })
                 } catch (error) {
                   showToast(aiErrorMessage((error as { code?: string })?.code, 'AI 含义助记失败'))
@@ -1781,9 +1792,14 @@ export default function StudyPage() {
             onEditUserMnemonic={(target) => {
               void (async () => {
                 const wordId = session.word.wordId
-                const existing = (
-                  await listUserMnemonics(wordId, target.meaningId ?? undefined).catch(() => [])
-                )[0]
+                /*
+                 * 2026-12-13：点击助记行进入编辑时，按 mnemonicId 精确定位那一条
+                 * （原来一律取第一条，点第二条会编辑到第一条）。
+                 */
+                const all = await listUserMnemonics(wordId, target.meaningId ?? undefined).catch(() => [])
+                const existing = target.mnemonicId
+                  ? all.find((item) => item.id === target.mnemonicId) ?? all[0]
+                  : all[0]
                 setUserEditor({
                   mode: 'mnemonic',
                   targetLabel: target.meaningId ? `c：${target.meaningCn ?? ''}` : session.word.headword,
@@ -2760,6 +2776,12 @@ export default function StudyPage() {
                   type: (input.type ?? userEditor.initialType) as UserMnemonicType,
                   text: input.text,
                   ...(userEditor.meaningId ? { meaningId: userEditor.meaningId } : {}),
+                  /*
+                   * 2026-12-13：AI 助记走**覆盖**语义（同一含义只留一条），
+                   * 避免重复生成时不断累加重复项。
+                   * 手动新增助记（非 AI 来源）仍保持可加多条。
+                   */
+                  ...(userEditor.fromAi ? { replaceForMeaning: true } : {}),
                 })
                 if (userEditor.aiMnemonic) {
                   await actions.hideAiMnemonic(userEditor.aiMnemonic)

@@ -100,7 +100,7 @@ export interface AnnotationStageProps {
   /** F6：打开用户笔记编辑（meaningId 缺省=词级） */
   onEditUserNote?: (target: { meaningId?: string; meaningCn?: string }) => void
   /** F6：新增/编辑用户助记（meaningId 缺省=词级） */
-  onEditUserMnemonic?: (target: { meaningId?: string; meaningCn?: string }) => void
+  onEditUserMnemonic?: (target: { meaningId?: string; meaningCn?: string; mnemonicId?: string }) => void
   /** F6 补充：编辑/删除 AI 或内置助记（保存为用户副本并隐藏原条目） */
   onEditMnemonic?: (target: {
     meaningId?: string
@@ -299,13 +299,23 @@ export function AnnotationStage({
               ) : null}
             </span>
           </div>
-          {userNotes.filter((note) => !note.meaningId).map((note) => (
-            <UserNoteLine key={note.id} note={note} />
-          ))}
+          {userNotes
+            .filter((note) => !note.meaningId)
+            .map((note) => (
+              <UserNoteLine
+                key={note.id}
+                note={note}
+                {...(onEditUserNote ? { onEdit: () => onEditUserNote({}) } : {})}
+              />
+            ))}
           {userMnemonics
             .filter((mnemonic) => !mnemonic.meaningId)
             .map((mnemonic) => (
-              <UserMnemonicLine key={mnemonic.id} mnemonic={mnemonic} />
+              <UserMnemonicLine
+                key={mnemonic.id}
+                mnemonic={mnemonic}
+                {...(onEditUserMnemonic ? { onEdit: () => onEditUserMnemonic({ mnemonicId: mnemonic.id }) } : {})}
+              />
             ))}
         </div>
       ) : null}
@@ -701,7 +711,20 @@ export function AnnotationStage({
               {userMnemonics
                 .filter((mnemonic) => mnemonic.meaningId === meaning.meaningId)
                 .map((mnemonic) => (
-                  <UserMnemonicLine key={mnemonic.id} mnemonic={mnemonic} />
+                  <UserMnemonicLine
+                    key={mnemonic.id}
+                    mnemonic={mnemonic}
+                    {...(onEditUserMnemonic
+                      ? {
+                          onEdit: () =>
+                            onEditUserMnemonic({
+                              meaningId: meaning.meaningId,
+                              meaningCn: meaning.cn,
+                              mnemonicId: mnemonic.id,
+                            }),
+                        }
+                      : {})}
+                  />
                 ))}
               {onEditUserNote || onEditUserMnemonic || onAiMeaningMnemonic ? (
                 <span className="meaning-user-actions">
