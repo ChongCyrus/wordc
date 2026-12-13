@@ -741,6 +741,15 @@ export type {
   RootMnemonicPromptSource } from './ai/prompts'
 export { generateRareMeanings, generateRareMeaningsBatch, validateRareMeaningsDraft } from './ai/rare-meanings'
 export {
+  generateMeaningMnemonic,
+  validateMeaningMnemonicDraft,
+  looksEtymological,
+  buildMeaningMnemonicSystemPrompt,
+  buildMeaningMnemonicUserPrompt,
+  PROMPT_VERSION_MEANING_MNEMONIC,
+  type MeaningMnemonicGenerateResult,
+} from './ai/meaning-mnemonic'
+export {
   generateExamFrequency,
   buildExamFreqSystemPrompt,
   buildExamFreqUserPrompt,

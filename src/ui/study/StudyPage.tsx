@@ -92,6 +92,8 @@ import {
   listSenseMnemonicViews,
   generateRareMeanings,
   generateExamFrequency,
+  generateMeaningMnemonic,
+  looksEtymological,
   setExamFrequency,
   generateRootMnemonic,
   saveRootMnemonic,
@@ -408,6 +410,8 @@ export default function StudyPage() {
   const [rareAiBusy, setRareAiBusy] = useState(false)
   /** 2026-12-12：AI 判定考研频次进行中 */
   const [examFreqBusy, setExamFreqBusy] = useState(false)
+  /** 2026-12-13：正在为哪条含义生成 AI 助记 */
+  const [meaningMnemonicBusyId, setMeaningMnemonicBusyId] = useState<string | null>(null)
   const [rareAiError, setRareAiError] = useState<string | null>(null)
   const [coreSenseOverview, setCoreSenseOverview] = useState<string | null>(null)
   const [senseMnemonics, setSenseMnemonics] = useState<
@@ -1721,6 +1725,59 @@ export default function StudyPage() {
                 })
               })()
             }}
+            /*
+             * 2026-12-13：AI 含义助记（谐音/联想，禁止词源）。
+             * 生成后**不直接写库**，而是打开既有的助记编辑器让用户预览/修改再保存，
+             * 避免 AI 硬凑的助记污染数据。
+             */
+            onAiMeaningMnemonic={(target) => {
+              void (async () => {
+                setMeaningMnemonicBusyId(target.meaningId)
+                try {
+                  const config = await loadAiConfig()
+                  if (!config.apiKey) {
+                    showToast('未配置 AI Key：请在设置页填写')
+                    return
+                  }
+                  const otherMeanings = session.word.meanings
+                    .filter((m) => m.meaningId !== target.meaningId)
+                    .map((m) => m.cn)
+                  const r = await generateMeaningMnemonic(
+                    {
+                      word: session.word.headword,
+                      meaningCn: target.meaningCn,
+                      ...(target.pos ? { pos: target.pos } : {}),
+                      ...(otherMeanings.length > 0 ? { otherMeanings } : {}),
+                    },
+                    config,
+                  )
+                  if (!r.mnemonic) {
+                    showToast('AI 认为这条含义想不出可靠联想（不做硬凑），可手动写一条')
+                    return
+                  }
+                  /*
+                   * 二次防线：即使用户改坏了提示词，也拦下词源式助记
+                   *（用户明确要求不要拉丁/希腊、词源助记）。
+                   */
+                  if (looksEtymological(r.mnemonic)) {
+                    showToast('AI 返回了词源式助记（已按你的要求拦截）；可重试或手动写一条')
+                    return
+                  }
+                  setUserEditor({
+                    mode: 'mnemonic',
+                    targetLabel: `c：${target.meaningCn}`,
+                    meaningId: target.meaningId,
+                    initialText: r.mnemonic,
+                    initialType: '谐音',
+                  })
+                } catch (error) {
+                  showToast(aiErrorMessage((error as { code?: string })?.code, 'AI 含义助记失败'))
+                } finally {
+                  setMeaningMnemonicBusyId(null)
+                }
+              })()
+            }}
+            meaningMnemonicBusyId={meaningMnemonicBusyId}
             onEditUserMnemonic={(target) => {
               void (async () => {
                 const wordId = session.word.wordId

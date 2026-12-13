@@ -954,6 +954,51 @@ export interface SenseMnemonicPromptSource {
   meanings: Array<{ index: number; cn: string; pos?: string }>
 }
 
+export const PROMPT_VERSION_MEANING_MNEMONIC = 'v1.0-meaning-mnemonic'
+
+/** 2026-12-13：含义级 AI 助记（谐音/联想奇技淫巧，禁止词源） */
+export interface MeaningMnemonicPromptSource {
+  word: string
+  /** 该条实际含义的中文（如「剪、修剪」） */
+  meaningCn: string
+  /** 词性（可选） */
+  pos?: string
+  /** 该词其余含义（帮助模型区分这是哪一条，避免串义） */
+  otherMeanings?: string[]
+}
+
+/**
+ * 2026-12-13 用户明确要求：
+ * 「主要方法是谐音等奇技淫巧法，需要确保助记本身的确容易由单词联想到助记中的那个点，
+ *   然后进一步借由助记联想到/联系到含义。不要用拉丁/希腊、词源助记。」
+ *
+ * 因此提示词把「两段联想链」写成硬约束，并显式给出反例，避免模型退回词源式解释。
+ */
+export function buildMeaningMnemonicSystemPrompt(): string {
+  /*
+   * 2026-12-13 用户要求：提示词关键片段可在「我的 → 设置」里改。
+   * 因此 role/principle 两段改为从 prompt-slot 读取（用户改过就用用户的），
+   * 再拼上固定的版本标记与输出格式约束。
+   */
+  return [
+    promptSlot('meaningMnemonic', 'role').replace('v1.0-meaning-mnemonic', PROMPT_VERSION_MEANING_MNEMONIC),
+    '',
+    promptSlot('meaningMnemonic', 'principle'),
+  ].join('\n')
+}
+
+export function buildMeaningMnemonicUserPrompt(source: MeaningMnemonicPromptSource): string {
+  const parts = [
+    `word = ${source.word}`,
+    `目标含义 = ${source.meaningCn}${source.pos ? `（${source.pos}）` : ''}`,
+  ]
+  if (source.otherMeanings && source.otherMeanings.length > 0) {
+    parts.push(`该词的其它含义（仅供区分，不要为它们生成助记）：${JSON.stringify(source.otherMeanings.slice(0, 8))}`)
+  }
+  parts.push('请只针对「目标含义」生成助记，输出 {"mnemonic":"..."}。')
+  return parts.join('\n')
+}
+
 export function buildSenseMnemonicSystemPrompt(): string {
   return [
     `你是英语词汇记忆教练（prompt ${PROMPT_VERSION_SENSE_MNEMONIC}）。`,

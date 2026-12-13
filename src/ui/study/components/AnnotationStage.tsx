@@ -39,6 +39,13 @@ export interface AnnotationStageProps {
   onAiMarkExamFreq?: () => void
   /** AI 判定中 */
   examFreqBusy?: boolean
+  /**
+   * 2026-12-13 用户需求：给**某条含义**生成 AI 助记（谐音/联想，禁止词源）。
+   * 传入含义信息即渲染按钮；生成结果由父层预览后保存。
+   */
+  onAiMeaningMnemonic?: (input: { meaningId: string; meaningCn: string; pos?: string }) => void
+  /** 正在为该含义生成助记（key = meaningId） */
+  meaningMnemonicBusyId?: string | null
   /** A：当前词 AI 标记不常考 */
   onAiMarkRare?: () => void
   /**
@@ -171,6 +178,8 @@ export function AnnotationStage({
   rareMeaningIds = [],
   onToggleRareMeaning,
   onAiMarkRare,
+  onAiMeaningMnemonic,
+  meaningMnemonicBusyId = null,
   examFreq,
   onSetExamFreq,
   onClearExamFreq,
@@ -341,50 +350,6 @@ export function AnnotationStage({
               AI 标记不常考
             </button>
           ) : null}
-          {onAiMarkExamFreq || onSetExamFreq ? (
-            <span className="annotation-exam-freq">
-              <span className="annotation-exam-freq__label">
-                考研频次：
-                {typeof examFreq?.score === 'number'
-                  ? `${examFreq.score}/10${examFreq.lowFreq ? '（低频）' : ''}${
-                      examFreq.source === 'manual' ? '·手工' : examFreq.source === 'import' ? '·导入' : ''
-                    }`
-                  : '未判定'}
-              </span>
-              {onAiMarkExamFreq ? (
-                <button
-                  type="button"
-                  className="mm-btn mm-btn--sm"
-                  disabled={examFreqBusy}
-                  onClick={onAiMarkExamFreq}
-                >
-                  {examFreqBusy ? '判定中…' : 'AI 判定频次'}
-                </button>
-              ) : null}
-              {onSetExamFreq ? (
-                <select
-                  className="mm-input"
-                  value={typeof examFreq?.score === 'number' ? examFreq.score : ''}
-                  onChange={(e) => {
-                    const v = Number(e.target.value)
-                    if (Number.isInteger(v) && v >= 1 && v <= 10) onSetExamFreq(v)
-                  }}
-                >
-                  <option value="">手动设置…</option>
-                  {Array.from({ length: 10 }, (_, i) => 10 - i).map((n) => (
-                    <option key={n} value={n}>
-                      {n}（{n <= 3 ? '低频' : '正常'}）
-                    </option>
-                  ))}
-                </select>
-              ) : null}
-              {onClearExamFreq && typeof examFreq?.score === 'number' ? (
-                <button type="button" className="mm-btn mm-btn--sm" onClick={onClearExamFreq}>
-                  撤销
-                </button>
-              ) : null}
-            </span>
-          ) : null}
           {onAiMarkNc ? (
             <button
               type="button"
@@ -401,6 +366,74 @@ export function AnnotationStage({
             <button type="button" className="mm-btn mm-btn--sm" onClick={onOpenSenseMnemonicPanel}>
               AI 本义助记
             </button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/*
+        2026-12-13 用户反馈「圈起来的控件布局太丑」：
+        频次控件原先是按钮流里的一串行内元素（标签/按钮/整行下拉/孤立撤销），
+        现改为**独立卡片**：上行「标题 + 值 + AI 判定 + 撤销」，下行「紧凑下拉 + 档位说明」。
+      */}
+      {onAiMarkExamFreq || onSetExamFreq ? (
+        <div className="freq-card" data-testid="annotation-freq-card">
+          <div className="freq-card__head">
+            <span className="freq-card__title">考研频次</span>
+            <span
+              className={`freq-card__value${examFreq?.lowFreq ? ' is-low' : ''}${
+                typeof examFreq?.score === 'number' ? '' : ' is-empty'
+              }`}
+            >
+              {typeof examFreq?.score === 'number' ? `${examFreq.score}/10` : '未判定'}
+              {examFreq?.lowFreq ? <em>低频</em> : null}
+              {examFreq?.source === 'manual' ? <em className="freq-card__src">手工</em> : null}
+              {examFreq?.source === 'import' ? <em className="freq-card__src">导入</em> : null}
+            </span>
+            <span className="freq-card__spacer" />
+            {onAiMarkExamFreq ? (
+              <button
+                type="button"
+                className="mm-btn mm-btn--sm"
+                disabled={examFreqBusy}
+                onClick={onAiMarkExamFreq}
+              >
+                {examFreqBusy ? '判定中…' : 'AI 判定'}
+              </button>
+            ) : null}
+            {onClearExamFreq && typeof examFreq?.score === 'number' ? (
+              <button
+                type="button"
+                className="mm-btn mm-btn--sm freq-card__undo"
+                onClick={onClearExamFreq}
+                title="清除该词的考研频次判定"
+              >
+                撤销
+              </button>
+            ) : null}
+          </div>
+          {onSetExamFreq ? (
+            <div className="freq-card__body">
+              <label className="freq-card__label" htmlFor="freq-manual-select">
+                手动设置
+              </label>
+              <select
+                id="freq-manual-select"
+                className="mm-input freq-card__select"
+                value={typeof examFreq?.score === 'number' ? examFreq.score : ''}
+                onChange={(e) => {
+                  const v = Number(e.target.value)
+                  if (Number.isInteger(v) && v >= 1 && v <= 10) onSetExamFreq(v)
+                }}
+              >
+                <option value="">未设置</option>
+                {Array.from({ length: 10 }, (_, i) => 10 - i).map((n) => (
+                  <option key={n} value={n}>
+                    {n} · {n <= 3 ? '低频' : n >= 8 ? '高频' : '中频'}
+                  </option>
+                ))}
+              </select>
+              <span className="freq-card__hint">1–3 低频 · 4–7 中频 · 8–10 高频</span>
+            </div>
           ) : null}
         </div>
       ) : null}
@@ -670,8 +703,26 @@ export function AnnotationStage({
                 .map((mnemonic) => (
                   <UserMnemonicLine key={mnemonic.id} mnemonic={mnemonic} />
                 ))}
-              {onEditUserNote || onEditUserMnemonic ? (
+              {onEditUserNote || onEditUserMnemonic || onAiMeaningMnemonic ? (
                 <span className="meaning-user-actions">
+                  {onAiMeaningMnemonic ? (
+                    <button
+                      type="button"
+                      className="mm-btn mm-btn--ghost mm-btn--sm"
+                      aria-label={`用 AI 为含义 ${meaning.cn} 生成助记`}
+                      disabled={meaningMnemonicBusyId === meaning.meaningId}
+                      title="谐音/联想记忆：单词 → 助记锚点 → 这条含义（不使用词源）"
+                      onClick={() =>
+                        onAiMeaningMnemonic({
+                          meaningId: meaning.meaningId,
+                          meaningCn: meaning.cn,
+                          ...(meaning.pos ? { pos: meaning.pos } : {}),
+                        })
+                      }
+                    >
+                      {meaningMnemonicBusyId === meaning.meaningId ? '生成中…' : 'AI 含义助记'}
+                    </button>
+                  ) : null}
                   {onEditUserNote ? (
                     <button
                       type="button"
